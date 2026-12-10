@@ -2,13 +2,13 @@
 // Rule of the style: one clear silhouette, three or four colours, one thing that glows.
 
 export const PEOPLE = {
-  mom:   { id: 'mom',   name: 'Mom',   skin: '#f6d3bc', hair: '#e2552a', style: 'pony',  scrunchie: '#2fb5a8', top: '#f4eee2', stripes: '#3d4f86', pants: '#3d4f76', item: 'wand',    col: '#e2552a', cloak: '#2f8f7c' },
-  dad:   { id: 'dad',   name: 'Dad',   skin: '#f2c9aa', hair: '#5a3a26', style: 'poofy', top: '#2f7fc0', hood: true, pants: '#3c4660', item: 'staff',   col: '#2f7fc0', cloak: '#4a5484', scale: 1.08, wide: 1.1 },
-  kid:   { id: 'kid',   name: 'Soren', skin: '#f8d6c0', hair: '#a87848', style: 'kid',   top: '#2c4a9a', collar: '#4fae6c', pants: '#34446c', item: 'sword',   col: '#e0a020', cloak: '#c0503c', scale: 0.84 },
-  mark:  { id: 'mark',  name: 'Mark',  skin: '#f2c9aa', hair: '#b08e5e', style: 'side',  glasses: 'round', top: '#3f8f6a', pants: '#b8a680', item: 'scalpel', col: '#3fa37a' },
-  scott: { id: 'scott', name: 'Scott', skin: '#f0c5a4', hair: '#4e3222', style: 'poofy', beard: '#4e3222', top: '#a9c89a', pants: '#6a7a8e', item: 'gavel', scale: 1.1, col: '#6a8a5a' },
-  sean:  { id: 'sean',  name: 'Sean',  skin: '#f2c9aa', hair: '#8e745c', style: 'bald',  glasses: 'round', mustache: '#8e6e4e', top: '#35363c', pants: '#2c3c60', item: 'knife', col: '#5a5a7a' },
-  etan:  { id: 'etan',  name: 'Etan',  skin: '#eec19e', hair: '#3c2c24', style: 'buzz',  glasses: 'rect',  beard: '#3c2c24', beret: '#a8303e', apron: true, top: '#55565c', pants: '#2c2c36', item: 'ladle', col: '#8a2a3a' }
+  mom:   { id: 'mom',   name: 'Mom',   skin: '#f6d3bc', hair: '#dc4e24', hairHi: '#f47a40', hairLo: '#9e2e12', eyeCol: '#3f8a66', style: 'pony',  scrunchie: '#2fb5a8', top: '#f4eee2', stripes: '#3d4f86', waist: 0.88, pants: '#3d4f76', item: 'wand',    col: '#e2552a', cloak: '#2f8f7c' },
+  dad:   { id: 'dad',   name: 'Dad',   skin: '#f2c9aa', hair: '#5a3a26', hairHi: '#7c5438', hairLo: '#3a2212', eyeCol: '#5a3e2a', style: 'poofy', top: '#2f7fc0', hood: true, hoodCol: '#1f5f98', waist: 1.04, pants: '#3c4660', item: 'staff',   col: '#2f7fc0', cloak: '#4a5484', scale: 1.06, wide: 1.06 },
+  kid:   { id: 'kid',   name: 'Soren', skin: '#f8d6c0', hair: '#a07244', hairHi: '#c4965e', hairLo: '#6c4b2c', eyeCol: '#3d6fa8', style: 'kid',   top: '#2c4a9a', collar: '#4fae6c', waist: 0.94, pants: '#34446c', freckles: true, item: 'sword',   col: '#e0a020', cloak: '#c0503c', scale: 0.84 },
+  mark:  { id: 'mark',  name: 'Mark',  skin: '#f2c9aa', hair: '#b08e5e', hairHi: '#d0ae7e', hairLo: '#785a38', eyeCol: '#487a5c', style: 'side',  glasses: 'round', top: '#3f8f6a', pants: '#b8a680', item: 'scalpel', col: '#3fa37a' },
+  scott: { id: 'scott', name: 'Scott', skin: '#f0c5a4', hair: '#4e3222', hairHi: '#6e4a34', hairLo: '#2c1a10', eyeCol: '#4a3a30', style: 'poofy', beard: '#4e3222', top: '#a9c89a', pants: '#6a7a8e', item: 'gavel', scale: 1.08, col: '#6a8a5a' },
+  sean:  { id: 'sean',  name: 'Sean',  skin: '#f2c9aa', hair: '#8e745c', hairHi: '#a88e74', hairLo: '#5e4a38', eyeCol: '#50688a', style: 'bald',  glasses: 'round', mustache: '#8e6e4e', top: '#35363c', pants: '#2c3c60', item: 'knife', col: '#5a5a7a' },
+  etan:  { id: 'etan',  name: 'Etan',  skin: '#eec19e', hair: '#3c2c24', hairHi: '#584236', hairLo: '#221610', eyeCol: '#46342a', style: 'buzz',  glasses: 'rect',  beard: '#3c2c24', beret: '#a8303e', apron: true, top: '#55565c', pants: '#2c2c36', item: 'ladle', col: '#8a2a3a' }
 };
 
 export const OUTFITS = [
@@ -163,16 +163,119 @@ function buildWeapon(THREE, K, item) {
 }
 
 // ---------------------------------------------------------------- people
+// People are the one place the style bends: bodies and hair stay faceted, but each
+// head is smooth with a painted face, so you can tell at a glance who is who.
+function stripeTexture(THREE, base, stripe) {
+  const cv = document.createElement('canvas');
+  cv.width = 8; cv.height = 128;
+  const c = cv.getContext('2d');
+  c.fillStyle = base; c.fillRect(0, 0, 8, 128);
+  c.fillStyle = stripe;
+  for (let y = 6; y < 128; y += 21) c.fillRect(0, y, 8, 9);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  return tex;
+}
+
+function faceTexture(THREE, p) {
+  const cv = document.createElement('canvas');
+  cv.width = 512; cv.height = 256;
+  const c = cv.getContext('2d');
+  c.fillStyle = p.skin;
+  c.fillRect(0, 0, 512, 256);
+  const cx = 256, eyeY = 126, sp = 30;
+  const kid = p.id === 'kid', mom = p.id === 'mom';
+  const el = (x, y, rx, ry, a0 = 0, a1 = TAU) => { c.beginPath(); c.ellipse(x, y, rx, ry, 0, a0, a1); };
+
+  // Cheeks
+  c.fillStyle = mom || kid ? 'rgba(232,110,100,0.42)' : 'rgba(214,118,98,0.26)';
+  for (const d of [-1, 1]) { el(cx + d * 46, 151, 15, 9); c.fill(); }
+
+  const rx = kid ? 14 : 12.5, ry = kid ? 15 : mom ? 14 : 13;
+  const browY = eyeY - ry - 9;
+  c.lineCap = 'round';
+  for (const d of [-1, 1]) {
+    const ex = cx + d * sp;
+    c.fillStyle = '#fffdf8'; el(ex, eyeY, rx, ry); c.fill();
+    c.fillStyle = p.eyeCol || '#4a6858'; el(ex, eyeY + 1, ry * 0.74, ry * 0.74); c.fill();
+    c.fillStyle = '#1c1622'; el(ex, eyeY + 1, ry * 0.42, ry * 0.42); c.fill();
+    c.fillStyle = '#ffffff'; el(ex - 3.6, eyeY - 3.8, 3.3, 3.3); c.fill();
+    // Lash line
+    c.strokeStyle = '#2a1a1c';
+    c.lineWidth = mom ? 4.6 : 3.4;
+    el(ex, eyeY, rx + 0.5, ry + 0.5, Math.PI * 1.05, Math.PI * 1.95); c.stroke();
+    if (mom) {
+      c.lineWidth = 3;
+      c.beginPath(); c.moveTo(ex + d * (rx - 1), eyeY - 5); c.lineTo(ex + d * (rx + 6), eyeY - 10); c.stroke();
+    }
+    // Brow, in the person's own hair colour
+    c.strokeStyle = p.hairLo || p.hair;
+    c.lineWidth = mom ? 4.2 : kid ? 5 : 6.4;
+    c.beginPath();
+    c.moveTo(ex - d * 13, browY + 3);
+    c.quadraticCurveTo(ex, browY - (mom ? 4 : 2), ex + d * 14, browY + 1.5);
+    c.stroke();
+  }
+
+  if (p.freckles) {
+    c.fillStyle = 'rgba(170,92,52,0.7)';
+    for (const [fx, fy] of [[-38, 146], [-30, 151], [-44, 153], [-24, 145], [38, 146], [30, 151], [44, 153], [24, 145], [-6, 146], [6, 147]]) {
+      el(cx + fx, fy, 2.1, 2.1); c.fill();
+    }
+  }
+
+  // Smile
+  c.strokeStyle = mom ? '#b8504a' : '#93463c';
+  c.lineWidth = 3.8;
+  const sw = kid ? 18 : 15;
+  c.beginPath();
+  c.moveTo(cx - sw, 162);
+  c.quadraticCurveTo(cx, 162 + (kid ? 15 : 10), cx + sw, 162);
+  c.stroke();
+
+  const tex = new THREE.CanvasTexture(cv);
+  tex.anisotropy = 4;
+  return tex;
+}
+
+function torsoGeometry(THREE, w) {
+  const pts = [
+    [0.001, 0.45], [0.185 * (0.5 + 0.5 * w), 0.46], [0.19 * (0.5 + 0.5 * w), 0.52], [0.16 * w, 0.61],
+    [0.18 * w, 0.72], [0.208, 0.84], [0.21, 0.92], [0.155, 0.975], [0.068, 0.998], [0.001, 0.998]
+  ].map(([x, y]) => new THREE.Vector2(x, y));
+  const geo = new THREE.LatheGeometry(pts, 9);
+  geo.scale(1.04, 1, 0.74);
+  return geo;
+}
+
+function headGeometry(THREE) {
+  const geo = new THREE.SphereGeometry(0.21, 28, 20);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i), y = pos.getY(i) * 1.06, z = pos.getZ(i);
+    if (y < -0.04) {
+      const k = Math.min(1, (-y - 0.04) / 0.19);
+      x *= 1 - 0.16 * k;
+      z *= 1 - 0.08 * k;
+    }
+    pos.setXYZ(i, x, y, z);
+  }
+  geo.rotateY(-Math.PI / 2); // the middle of the face texture looks straight ahead (+Z)
+  geo.computeVertexNormals();
+  return geo;
+}
+
 export function createPersonRig(THREE, p, itemOverride = null, opts = {}) {
   const K = kit(THREE);
   const { flat, lit, m, G, ico, box, cone, cyl } = K;
-  const s = p.scale || 1;
+  const s = (p.scale || 1) * (opts.plain ? 1 : 1.08);
   const wide = p.wide || 1;
+  const waist = p.waist || 1;
   const root = G();
 
-  root.add(K.disc(0.32 * s, 0x1a1238, 0.2));
-  const leadRing = K.ring(0.44 * s, 0.5 * s, 0xffe08a, 0.9);
-  const leadRing2 = K.ring(0.34 * s, 0.36 * s, 0xffffff, 0.5);
+  root.add(K.disc(0.34 * s, 0x1a1238, 0.2));
+  const leadRing = K.ring(0.46 * s, 0.52 * s, 0xffe08a, 0.9);
+  const leadRing2 = K.ring(0.36 * s, 0.38 * s, 0xffffff, 0.5);
   leadRing.visible = leadRing2.visible = false;
   root.add(leadRing, leadRing2);
   const revRing = K.ring(0.56, 0.66, 0xff8fb0, 0.9);
@@ -187,121 +290,196 @@ export function createPersonRig(THREE, p, itemOverride = null, opts = {}) {
   const core = G(0, -0.55, 0);
   tilt.add(core);
 
-  const skin = flat(p.skin), hairM = flat(p.hair), pants = flat(p.pants), shoe = flat(0x3a2c44);
-  const topMat = flat(p.top);
+  const skin = flat(p.skin), pants = flat(p.pants), shoe = flat(p.shoe || 0x4a3428);
+  const hairM = flat(p.hair), hairHi = flat(p.hairHi || p.hair);
+  const stripeTex = p.stripes ? stripeTexture(THREE, p.top, p.stripes) : null;
+  const topMat = flat(stripeTex ? 0xffffff : p.top);
+  topMat.map = stripeTex;
   const capeMat = flat(p.cloak || p.top, { double: true });
-  const dark = lit(0x2a1c30);
+  const headMat = new THREE.MeshStandardMaterial({ map: faceTexture(THREE, p), roughness: 1, metalness: 0 });
 
-  // Legs
+  // Legs: hip, knee, shoe
+  const thighGeo = cyl(0.076, 0.06, 0.23, 6); thighGeo.translate(0, -0.115, 0);
+  const shinGeo = cyl(0.058, 0.05, 0.22, 6); shinGeo.translate(0, -0.11, 0);
   const mkLeg = x => {
-    const hip = G(x, 0.3, 0);
-    hip.add(m(box(0.13, 0.3, 0.15), pants, 0, -0.15, 0), m(box(0.14, 0.08, 0.21), shoe, 0, -0.27, 0.03));
+    const hip = G(x, 0.47, 0);
+    const knee = G(0, -0.21, 0);
+    knee.add(m(shinGeo, pants), m(box(0.115, 0.075, 0.21), shoe, 0, -0.235, 0.036));
+    hip.add(m(thighGeo, pants), knee);
     core.add(hip);
-    return hip;
+    return { hip, knee };
   };
-  const legL = mkLeg(0.1), legR = mkLeg(-0.1);
+  const legL = mkLeg(0.095), legR = mkLeg(-0.095);
+  const pelvis = m(cyl(0.168 * waist, 0.178 * waist, 0.1, 8), pants, 0, 0.47, 0);
+  pelvis.scale.set(1.02, 1, 0.74);
+  core.add(pelvis);
 
   // Upper body twists as one piece for sword sweeps.
   const upper = G();
   core.add(upper);
-  const torso = m(cyl(0.17 * wide, 0.28 * wide, 0.48, 7), topMat, 0, 0.52, 0);
+  const torso = m(torsoGeometry(THREE, waist), topMat);
+  torso.scale.x = wide;
   upper.add(torso);
-  upper.add(m(cyl(0.238 * wide, 0.25 * wide, 0.05, 7), flat(0x4a3628), 0, 0.42, 0));
   const extras = [];
-  if (p.stripes) {
-    const st = flat(p.stripes);
-    extras.push(m(cyl(0.2, 0.212, 0.045, 7), st, 0, 0.62, 0), m(cyl(0.224, 0.236, 0.045, 7), st, 0, 0.52, 0));
+  if (p.collar) {
+    const col = m(cyl(0.118, 0.165, 0.09, 8), flat(p.collar), 0, 0.965, 0); col.scale.z = 0.78;
+    const strap = m(new THREE.TorusGeometry(0.21, 0.017, 4, 10), flat(0x7a5230), 0, 0.72, 0);
+    strap.scale.set(0.95, 1.45, 0.74); strap.rotation.z = 0.65;
+    extras.push(col, strap);
   }
-  if (p.collar) extras.push(m(cyl(0.15, 0.19, 0.07, 7), flat(p.collar), 0, 0.76, 0));
-  if (p.hood) { const h = m(ico(0.15, 0), topMat, 0, 0.78, -0.13); h.scale.set(1.25, 0.8, 0.9); extras.push(h); }
-  if (p.apron) extras.push(m(box(0.26, 0.36, 0.03), flat(0xf4f0e6), 0, 0.5, 0.21));
+  if (p.hood) {
+    const hd = m(ico(0.15, 0), flat(p.hoodCol || p.top), 0, 0.97, -0.13); hd.scale.set(1.3, 0.7, 0.9);
+    extras.push(hd);
+    for (const x of [-0.045, 0.045]) extras.push(m(cyl(0.009, 0.009, 0.16, 4), flat(0xf0ece2), x, 0.86, 0.152));
+  }
+  if (p.apron) {
+    extras.push(m(box(0.3, 0.44, 0.04), flat(0xf4f0e6), 0, 0.66, 0.145));
+    extras.push(m(box(0.2, 0.03, 0.045), flat(0xd8d2c4), 0, 0.72, 0.147));
+  }
   extras.forEach(e => upper.add(e));
 
-  // Cape: half a cone hanging from the shoulders.
-  const capePivot = G(0, 0.76, -0.04);
-  const cape = m(new THREE.CylinderGeometry(0.19 * wide, 0.36 * wide, 0.56, 6, 1, true, Math.PI * 0.5, Math.PI), capeMat, 0, -0.27, 0);
+  // Cape: a mantle on the shoulders and half a cone hanging from it.
+  const capeGroup = G();
+  const mantle = m(cyl(0.15, 0.25 * wide, 0.12, 7), capeMat, 0, 0.93, -0.02); mantle.scale.z = 0.8;
+  const capePivot = G(0, 0.95, -0.05);
+  const cape = m(new THREE.CylinderGeometry(0.17 * wide, 0.33 * wide, 0.6, 6, 1, true, Math.PI * 0.5, Math.PI), capeMat, 0, -0.3, 0);
+  cape.scale.z = 0.85;
   capePivot.add(cape);
-  upper.add(capePivot);
+  capeGroup.add(mantle, capePivot);
+  upper.add(capeGroup);
 
-  // Arms
+  // Arms: shoulder cap, sleeve, hand
+  const armGeo = cyl(0.056, 0.046, 0.32, 6); armGeo.translate(0, -0.15, 0);
   const mkArm = x => {
-    const sh = G(x * wide, 0.7, 0);
+    const sh = G(x * wide, 0.91, 0);
     sh.rotation.z = x > 0 ? 0.14 : -0.14;
-    sh.add(m(cyl(0.055, 0.066, 0.3, 5), topMat, 0, -0.15, 0), m(ico(0.07, 0), skin, 0, -0.33, 0));
+    sh.add(m(ico(0.068, 0), topMat), m(armGeo, topMat), m(ico(0.054, 1), skin, 0, -0.34, 0));
     upper.add(sh);
     return sh;
   };
-  const armL = mkArm(0.23), armR = mkArm(-0.23);
-  const weaponPivot = G(0, -0.33, 0);
+  const armL = mkArm(0.24), armR = mkArm(-0.24);
+  const weaponPivot = G(0, -0.34, 0.02);
   armR.add(weaponPivot);
   const item = itemOverride || p.item;
   const weapon = buildWeapon(THREE, K, item === 'none' ? null : item);
   weaponPivot.add(weapon);
   weaponPivot.rotation.x = weapon.userData.rest;
-  const phone = m(box(0.09, 0.15, 0.02), lit(0xbfe2ff), 0, -0.36, 0.05);
+  const phone = m(box(0.09, 0.15, 0.02), lit(0xbfe2ff), 0, -0.37, 0.05);
   phone.visible = false;
   armR.add(phone);
 
-  // Head
-  const head = G(0, 1.02, 0);
+  // Neck and head. Everything on the head is built at one size, then the whole
+  // head is scaled up a little so faces read from the game camera.
+  upper.add(m(cyl(0.058, 0.07, 0.14, 6), skin, 0, 1.03, 0));
+  const head = G(0, 1.27, 0);
   upper.add(head);
-  const skull = m(ico(0.27, 1), skin);
-  skull.scale.set(1, 0.93, 0.96);
-  head.add(skull);
-  for (const x of [-0.1, 0.1]) {
-    const e = m(new THREE.SphereGeometry(0.036, 6, 5), dark, x, 0.01, 0.245);
-    e.scale.set(1, 1.4, 0.6);
-    head.add(e);
+  const hs = G();
+  hs.scale.setScalar(1.25);
+  head.add(hs);
+  hs.add(m(headGeometry(THREE), headMat));
+  const nose = m(new THREE.SphereGeometry(0.021, 8, 6), new THREE.MeshStandardMaterial({ color: p.skin, roughness: 1 }), 0, -0.03, 0.212);
+  nose.scale.set(1.15, 0.85, 1.05);
+  hs.add(nose);
+  for (const sx of [-1, 1]) {
+    const ear = m(ico(0.042, 1), skin, sx * 0.203, -0.01, -0.015);
+    ear.scale.set(0.55, 1.05, 0.82);
+    hs.add(ear);
   }
-  const capGeo = (r, to) => new THREE.SphereGeometry(r, 8, 5, 0, TAU, 0, to);
-  const addCap = (r = 0.292, to = 1.72, tiltX = -0.36) => { const c = m(capGeo(r, to), hairM); c.rotation.x = tiltX; head.add(c); return c; };
+
+  const lock = (pts, r, mat) => m(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(q => new THREE.Vector3(q[0], q[1], q[2]))), 6, r, 5, false), mat);
+  const capBase = (to, tiltX, r = 0.224) => {
+    const c = m(new THREE.SphereGeometry(r, 10, 5, 0, TAU, 0, Math.PI * to), hairM);
+    c.scale.set(1.02, 1.06, 1.02);
+    c.rotation.x = tiltX;
+    hs.add(c);
+    return c;
+  };
   let ponyPivot = null;
   if (p.style === 'pony') {
-    addCap();
-    const fringe = m(ico(0.11, 0), hairM, 0.12, 0.2, 0.17); fringe.scale.set(1.3, 0.7, 0.8); head.add(fringe);
-    ponyPivot = G(0, 0.1, -0.26);
-    ponyPivot.add(m(cyl(0.06, 0.06, 0.05, 6), flat(p.scrunchie || 0x2fb5a8), 0, 0, 0));
-    const tail = m(cone(0.11, 0.46, 5), hairM, 0, -0.24, -0.03); tail.rotation.x = Math.PI;
-    ponyPivot.add(tail);
-    ponyPivot.rotation.x = -0.5;
-    head.add(ponyPivot);
+    // Parted red hair framing the face, and a high ponytail in a teal scrunchie.
+    capBase(0.54, -0.58);
+    hs.add(
+      lock([[-0.04, 0.218, 0.08], [-0.14, 0.175, 0.155], [-0.208, 0.06, 0.09], [-0.2, -0.08, 0.03]], 0.05, hairHi),
+      lock([[-0.03, 0.218, 0.08], [0.1, 0.18, 0.165], [0.205, 0.065, 0.09], [0.2, -0.08, 0.03]], 0.05, hairHi)
+    );
+    const scr = m(new THREE.TorusGeometry(0.062, 0.026, 4, 8), flat(p.scrunchie || 0x2fb5a8), 0, 0.175, -0.175);
+    scr.rotation.x = -0.8;
+    hs.add(scr);
+    ponyPivot = G(0, 0.175, -0.18);
+    ponyPivot.add(
+      lock([[0, 0, 0], [0, 0.06, -0.09], [0.01, -0.05, -0.2], [0, -0.24, -0.22], [0, -0.4, -0.15]], 0.072, hairM),
+      lock([[0.03, 0.02, -0.04], [0.06, -0.06, -0.19], [0.03, -0.3, -0.2]], 0.044, hairHi)
+    );
+    hs.add(ponyPivot);
   } else if (p.style === 'poofy') {
-    addCap(0.3, 1.6, -0.3);
-    for (const [x, y, z, r] of [[0, 0.24, 0.02, 0.16], [0.15, 0.2, 0.06, 0.12], [-0.15, 0.2, 0.04, 0.12], [0.02, 0.2, -0.14, 0.14]]) head.add(m(ico(r, 0), hairM, x, y, z));
+    capBase(0.52, -0.62);
+    const puffs = [
+      [0, 0.26, 0.02, 0.1, 1], [-0.09, 0.24, 0.05, 0.086, 0], [0.09, 0.245, 0.04, 0.088, 1],
+      [-0.045, 0.218, 0.13, 0.075, 1], [0.05, 0.214, 0.125, 0.077, 0], [-0.15, 0.188, 0.06, 0.072, 0],
+      [0.15, 0.188, 0.06, 0.072, 1], [-0.19, 0.11, 0, 0.068, 0], [0.19, 0.11, 0, 0.068, 1],
+      [0, 0.235, -0.09, 0.096, 0], [-0.115, 0.195, -0.12, 0.084, 1], [0.115, 0.195, -0.12, 0.084, 0],
+      [0, 0.13, -0.18, 0.09, 0], [-0.115, 0.09, -0.17, 0.076, 0], [0.115, 0.09, -0.17, 0.076, 1]
+    ];
+    puffs.forEach(([x, y, z, r, hi], i) => {
+      const pf = m(ico(r, 0), hi ? hairHi : hairM, x, y, z);
+      pf.rotation.set(i * 1.3, i * 2.1, i * 0.7);
+      hs.add(pf);
+    });
   } else if (p.style === 'kid') {
-    addCap();
-    const tuft = m(cone(0.09, 0.2, 4), hairM, 0.04, 0.29, 0.1); tuft.rotation.set(0.5, 0, -0.35); head.add(tuft);
-    const fr = m(ico(0.1, 0), hairM, -0.06, 0.19, 0.19); fr.scale.set(1.5, 0.6, 0.7); head.add(fr);
+    // Tousled side-swept crest with two cowlicks.
+    capBase(0.5, -0.66);
+    hs.add(
+      lock([[-0.09, 0.21, 0.08], [0.01, 0.188, 0.168], [0.13, 0.158, 0.13], [0.195, 0.09, 0.03]], 0.047, hairHi),
+      lock([[-0.05, 0.242, 0.02], [0.06, 0.218, 0.11], [0.155, 0.172, 0.07]], 0.045, hairM)
+    );
+    const c1 = m(cone(0.052, 0.14, 5), hairHi, -0.04, 0.265, -0.02); c1.rotation.set(-0.35, 0, 0.45);
+    const c2 = m(cone(0.044, 0.12, 5), hairM, 0.045, 0.26, -0.04); c2.rotation.set(-0.4, 0, -0.35);
+    hs.add(c1, c2);
   } else if (p.style === 'side') {
-    addCap();
-    const sweep = m(box(0.3, 0.09, 0.16), hairM, 0.06, 0.2, 0.16); sweep.rotation.z = -0.3; head.add(sweep);
-  } else if (p.style === 'bald') {
-    const band = m(new THREE.SphereGeometry(0.288, 8, 3, Math.PI * 0.15, Math.PI * 1.7, 1.2, 0.75), hairM); band.rotation.y = Math.PI / 2 + Math.PI; head.add(band);
+    capBase(0.5, -0.62);
+    hs.add(
+      lock([[-0.12, 0.2, 0.09], [-0.02, 0.2, 0.165], [0.11, 0.165, 0.14], [0.19, 0.08, 0.04]], 0.046, hairHi),
+      lock([[-0.14, 0.17, 0.1], [-0.19, 0.09, 0.05], [-0.19, 0, -0.04]], 0.036, hairM)
+    );
   } else if (p.style === 'buzz') {
-    addCap(0.282, 1.5, -0.3);
-  }
-  if (p.beard) { const b = m(ico(0.19, 0), flat(p.beard), 0, -0.14, 0.1); b.scale.set(1.1, 0.75, 0.95); head.add(b); }
-  if (p.mustache) head.add(m(box(0.16, 0.04, 0.04), flat(p.mustache), 0, -0.08, 0.26));
-  if (p.glasses) {
-    const gm = flat(0x2c2c36);
-    for (const x of [-0.1, 0.1]) {
-      const fr = p.glasses === 'round' ? m(new THREE.TorusGeometry(0.062, 0.012, 4, 8), gm, x, 0.01, 0.262) : m(box(0.12, 0.08, 0.012), gm, x, 0.01, 0.262);
-      head.add(fr);
-    }
-    head.add(m(box(0.08, 0.012, 0.012), gm, 0, 0.02, 0.265));
+    capBase(0.5, -0.62, 0.219);
+  } else if (p.style === 'bald') {
+    const fr = m(new THREE.CylinderGeometry(0.212, 0.214, 0.1, 8, 1, true, Math.PI * 0.58, Math.PI * 0.84), flat(p.hair, { double: true }), 0, 0.005, -0.02);
+    hs.add(fr);
   }
   if (p.beret) {
-    const b = m(ico(0.24, 0), flat(p.beret), 0.04, 0.26, 0); b.scale.set(1.15, 0.36, 1.1); b.rotation.z = -0.22; head.add(b);
-    head.add(m(ico(0.035, 0), flat(p.beret), 0.04, 0.36, 0));
+    const br = m(cyl(0.255, 0.2, 0.09, 8), flat(p.beret), -0.02, 0.215, -0.02); br.rotation.z = 0.18;
+    hs.add(br, m(ico(0.028, 0), flat(p.beret), -0.04, 0.275, -0.02));
   }
-  const crown = G(0, 0.27, 0);
+  if (p.beard) {
+    const bd = m(new THREE.SphereGeometry(0.206, 9, 5, 0, TAU, Math.PI * 0.6, Math.PI * 0.32), flat(p.beard), 0, -0.035, 0.028);
+    hs.add(bd);
+  }
+  if (p.mustache) {
+    const ms = m(box(0.13, 0.032, 0.04), flat(p.mustache), 0, -0.066, 0.206);
+    hs.add(ms);
+  }
+  if (p.glasses) {
+    const gm = flat(0x2a2230);
+    for (const sx of [-1, 1]) {
+      const rim = p.glasses === 'round'
+        ? m(new THREE.TorusGeometry(0.047, 0.008, 4, 10), gm, sx * 0.077, 0.012, 0.204)
+        : m(new THREE.TorusGeometry(0.052, 0.008, 4, 4), gm, sx * 0.077, 0.012, 0.204);
+      if (p.glasses !== 'round') { rim.rotation.z = Math.PI / 4; rim.scale.set(1, 1, 1); }
+      rim.rotation.y = sx * 0.34;
+      hs.add(rim);
+      hs.add(m(box(0.09, 0.01, 0.01), gm, sx * 0.165, 0.016, 0.13).rotateY(sx * 1.1));
+    }
+    hs.add(m(box(0.05, 0.01, 0.01), gm, 0, 0.018, 0.216));
+  }
+  const crown = G(0, 0.215, 0);
   const goldM = flat(0xf6c844, { em: 0x8a5a00, ei: 0.35 });
-  crown.add(m(cyl(0.16, 0.15, 0.07, 6), goldM));
-  for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; crown.add(m(cone(0.035, 0.09, 4), goldM, Math.cos(a) * 0.15, 0.07, Math.sin(a) * 0.15)); }
+  crown.add(m(cyl(0.13, 0.122, 0.06, 6), goldM));
+  for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; crown.add(m(cone(0.03, 0.075, 4), goldM, Math.cos(a) * 0.122, 0.06, Math.sin(a) * 0.122)); }
   crown.visible = false;
-  head.add(crown);
+  hs.add(crown);
 
-  const bubble = m(ico(0.8, 1), flat(0x8be068, { alpha: 0.4 }), 0, 0.7, 0);
+  const bubble = m(ico(0.92, 1), flat(0x8be068, { alpha: 0.4 }), 0, 0.8, 0);
   bubble.visible = false;
   bubble.castShadow = false; bubble.userData.castShadow = false;
   root.add(bubble);
@@ -311,10 +489,13 @@ export function createPersonRig(THREE, p, itemOverride = null, opts = {}) {
     if (idx === lastOutfit) return;
     lastOutfit = idx;
     const of = OUTFITS[idx] || OUTFITS[0];
-    topMat.color.set(of.top || p.top);
+    const own = idx === 0 || !of.top;
+    topMat.map = own ? stripeTex : null;
+    topMat.color.set(own ? (stripeTex ? '#ffffff' : p.top) : of.top);
+    topMat.needsUpdate = true;
     extras.forEach(e => (e.visible = idx === 0));
     const capeCol = opts.plain && idx === 0 ? null : (of.cape || (idx === 0 ? p.cloak : null));
-    capePivot.visible = !!capeCol;
+    capeGroup.visible = !!capeCol;
     if (capeCol) capeMat.color.set(capeCol);
     crown.visible = !!of.gold;
   }
@@ -325,8 +506,13 @@ export function createPersonRig(THREE, p, itemOverride = null, opts = {}) {
     const sw = Math.sin(h.w || 0) * mv;
     let armRx = sw * 0.6, armLx = -sw * 0.6, weapX = weapon.userData.rest, twist = 0, lean = mv * 0.1, lift = 0, armRz = -0.14;
 
-    if (h.seated) { legL.rotation.x = legR.rotation.x = -1.45; }
-    else { legL.rotation.x = sw * 0.75; legR.rotation.x = -sw * 0.75; }
+    if (h.seated) {
+      legL.hip.rotation.x = legR.hip.rotation.x = -1.48;
+      legL.knee.rotation.x = legR.knee.rotation.x = 1.44;
+    } else {
+      legL.hip.rotation.x = sw * 0.75; legR.hip.rotation.x = -sw * 0.75;
+      legL.knee.rotation.x = Math.max(0, -sw) * 0.6; legR.knee.rotation.x = Math.max(0, sw) * 0.6;
+    }
 
     const ap = h.atk > 0 ? clamp01(1 - h.atk / (h.atkD || 0.22)) : -1;
     const step = h.combo || 1;
@@ -368,7 +554,7 @@ export function createPersonRig(THREE, p, itemOverride = null, opts = {}) {
     weaponPivot.rotation.x = weapX;
     upper.rotation.y = twist;
     if (weapon.userData.tip) weapon.userData.tip.rotation.z = t * 3.2;
-    if (ponyPivot) { ponyPivot.rotation.x = -0.5 + mv * 0.45 + Math.sin(t * 3.1) * 0.06; ponyPivot.rotation.z = sw * 0.25; }
+    if (ponyPivot) { ponyPivot.rotation.x = -0.1 + mv * 0.3 + Math.sin(t * 3.1) * 0.05; ponyPivot.rotation.z = sw * 0.16; }
     capePivot.rotation.x = 0.1 + mv * 0.42 + Math.sin(t * 2.3 + s * 7) * 0.05 + (h.roll > 0 ? 0.6 : 0);
     head.rotation.x = Math.sin(t * 1.7 + s * 3) * 0.03 - lean * 0.3;
 
