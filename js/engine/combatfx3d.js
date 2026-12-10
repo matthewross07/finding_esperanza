@@ -123,7 +123,7 @@ export function createCombatFX3D(r3d) {
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
       uniforms: {
         uColor: { value: new THREE.Color(colorHex) },
         uOpacity: { value: 0.9 },
@@ -152,7 +152,7 @@ export function createCombatFX3D(r3d) {
           float ang = atan(-vPos.z, vPos.x);
           float sweep = uArc >= 3.0 ? 1.0 : clamp((ang + uArc) / max(2.0 * uArc, 0.001), 0.0, 1.0);
           float trail = uArc >= 3.0 ? 1.0 : pow(sweep, 0.55);
-          float hotEdge = pow(rn, 2.2) * 0.72;
+          float hotEdge = pow(rn, 2.2) * 0.45;
           vec3 col = mix(uColor, vec3(1.0), hotEdge);
           float alpha = clamp(radial * trail * uOpacity, 0.0, 1.0);
           gl_FragColor = vec4(col, alpha);
@@ -244,7 +244,21 @@ export function createCombatFX3D(r3d) {
   heartGeo.center();
 
   const ringPartGeo = new THREE.RingGeometry(0.84, 1.0, 24);
+  const shardGeo = new THREE.OctahedronGeometry(1, 0);
   ringPartGeo.rotateX(-Math.PI / 2);
+
+  // Soft target marker: four gold brackets turning slowly under whatever the leader will hit next.
+  const reticle = new THREE.Group();
+  {
+    const rm = new THREE.MeshBasicMaterial({ color: 0xffe9a8, transparent: true, opacity: 0.85, side: THREE.DoubleSide, depthWrite: false });
+    for (let i = 0; i < 4; i++) {
+      const seg = new THREE.Mesh(new THREE.RingGeometry(0.88, 1.0, 10, 1, i * Math.PI / 2 + 0.3, Math.PI / 2 - 0.6), rm);
+      seg.rotation.x = -Math.PI / 2;
+      reticle.add(seg);
+    }
+    reticle.visible = false;
+    fxGroup.add(reticle);
+  }
 
   const teleMap = new Map();
   const shotMap = new Map();
@@ -285,19 +299,28 @@ export function createCombatFX3D(r3d) {
   function sync(W, S, state, t) {
     const hAt = (wx, wy) => W.sampleHeight(wx, wy).height;
 
+    const tg = state.target;
+    reticle.visible = !!tg && !tg.dead;
+    if (reticle.visible) {
+      const r = ((tg.r || 18) + 16) * SCALE * (1 + Math.sin(t * 5) * 0.05);
+      reticle.position.set(to3X(tg.x), hAt(tg.x, tg.y) + 0.07, to3Z(tg.y));
+      reticle.scale.set(r, 1, r);
+      reticle.rotation.y = t * 0.9;
+    }
+
     // 1. Telegraphs
     syncSet(
       teleMap,
-      state.tele,
+      state.tele.filter(tl => !tl.done),
       tl => {
         if (tl.type === 'circle') {
-          const m = circleTeleMat(0xff4a3a);
+          const m = circleTeleMat(0xff5a6a);
           m._fxOwned = true;
           const mesh = new THREE.Mesh(planeGeo, m);
           mesh.scale.setScalar(tl.r * SCALE);
           return mesh;
         }
-        const m = lineTeleMat(0xff4a3a);
+        const m = lineTeleMat(0xff5a6a);
         m._fxOwned = true;
         const mesh = new THREE.Mesh(lineGeo, m);
         mesh.scale.set(tl.len * SCALE, 1, tl.w * SCALE);
@@ -430,7 +453,7 @@ export function createCombatFX3D(r3d) {
       slashMap,
       state.slashes,
       s => {
-        const innerR = s.r * SCALE * 0.48;
+        const innerR = s.r * SCALE * (s.fin ? 0.58 : 0.5);
         const outerR = s.r * SCALE * 1.05;
         const arcGeo = new THREE.RingGeometry(innerR, outerR, 22, 1, -s.arc, s.arc * 2);
         arcGeo.rotateX(-Math.PI / 2);
@@ -443,8 +466,10 @@ export function createCombatFX3D(r3d) {
       (s, mesh) => {
         mesh.position.set(to3X(s.x), hAt(s.x, s.y) + 0.74, to3Z(s.y));
         const p = 1 - s.life / s.max;
-        mesh.rotation.y = -s.a + (1 - p) * 0.35;
-        mesh.material.uniforms.uOpacity.value = Math.min(1, (s.life / s.max) * 1.7) * (s.small ? 0.55 : 0.92);
+        mesh.rotation.y = -s.a + (1 - p) * 0.35 * (s.dir || 1);
+        mesh.scale.z = s.dir || 1;
+        mesh.scale.y = 1;
+        mesh.material.uniforms.uOpacity.value = Math.min(1, (s.life / s.max) * 1.7) * (s.small ? 0.5 : s.fin ? 0.7 : 0.85);
         if (S.up.rainbow) {
           mesh.material.uniforms.uColor.value.setHSL((t * 2.2) % 1, 0.9, 0.68);
         }
@@ -472,12 +497,20 @@ export function createCombatFX3D(r3d) {
       partMap,
       activeParts,
       p => {
-        if (p.k === 'st' || p.k === 's') {
+        if (p.k === 's') {
+          // Flat paper shards rather than glow blobs, so a busy fight never whites out.
+          const m = new THREE.MeshBasicMaterial({ color: p.col || 0xffffff, transparent: true, opacity: 0.95, depthWrite: false });
+          m._fxOwned = true;
+          const sh = new THREE.Mesh(shardGeo, m);
+          sh.rotation.set(Math.random() * 6.28, Math.random() * 6.28, 0);
+          return sh;
+        }
+        if (p.k === 'st') {
           const m = new THREE.SpriteMaterial({
-            map: p.k === 'st' ? starSparkTex : glowTex,
+            map: starSparkTex,
             color: p.col || 0xffffff,
             transparent: true,
-            opacity: 0.95,
+            opacity: 0.8,
             blending: THREE.AdditiveBlending,
             depthWrite: false
           });
@@ -510,12 +543,18 @@ export function createCombatFX3D(r3d) {
         if (p.k === 'r') {
           const rad = (p.s || 60) * SCALE * (1.28 - k * 0.55);
           obj.scale.setScalar(Math.max(0.1, rad));
-          obj.material.opacity = k * 0.85;
-        } else if (p.k === 'st' || p.k === 's') {
-          const sz = ((p.s || 3) / 3) * (p.k === 'st' ? 0.58 : 0.42) * (0.35 + 0.85 * Math.sin(k * Math.PI));
+          obj.material.opacity = k * 0.6;
+        } else if (p.k === 's') {
+          const sz = ((p.s || 3) / 3) * 0.11 * (0.4 + 0.8 * Math.sin(k * Math.PI));
+          obj.scale.setScalar(sz);
+          obj.rotation.x += 0.2;
+          obj.rotation.y += 0.13;
+          obj.material.opacity = Math.min(1, k * 2.2);
+        } else if (p.k === 'st') {
+          const sz = ((p.s || 3) / 3) * 0.44 * (0.35 + 0.85 * Math.sin(k * Math.PI));
           obj.scale.set(sz, sz, 1);
           obj.material.rotation = t * 4 + (p.vx || 0);
-          obj.material.opacity = Math.min(1, k * 1.7);
+          obj.material.opacity = Math.min(0.8, k * 1.4);
         } else {
           obj.scale.setScalar(0.45 * (0.5 + 0.6 * k));
           obj.rotation.y = t * 3;
@@ -530,6 +569,7 @@ export function createCombatFX3D(r3d) {
       for (const [, obj] of m) disposeFxObj(obj);
       m.clear();
     }
+    reticle.visible = false;
   }
 
   return { createWorryCharm, sync, clear };

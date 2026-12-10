@@ -4,7 +4,7 @@ import { createRunRNG, generateSeedCode } from './engine/prng.js';
 import { initAudio, setMuted, setAudioRng, audio, tone, SFX, music, updateAmbience } from './engine/audio.js';
 import { createRenderer3D, to3X, to3Z } from './engine/renderer3d.js';
 import { buildWorldProps3D } from './engine/props3d.js';
-import { PEOPLE, OUTFITS, createPersonRig, createDogRig, createEnemyRig, createBossRig } from './engine/actors3d.js';
+import { PEOPLE, OUTFITS, SPECIES, createPersonRig, createDogRig, createEnemyRig, createBossRig } from './engine/actors3d.js';
 import { createCombatFX3D } from './engine/combatfx3d.js';
 import { createCinematics3D, drawSummonOverlay } from './engine/cinematics.js';
 import { createWorld1, buildSpawn1 } from './world.js';
@@ -52,9 +52,11 @@ const KX2 = 0.7071;
 const heroes = ['mom', 'dad', 'kid'].map(id => ({
   id, p: PEOPLE[id], x: 0, y: 0, f: 1, w: 0, moving: false,
   atk: 0, cd: 0, kbt: 0, kx: 0, ky: 0, dir: [KX2, KX2],
-  hp: 5, down: 0, inv: 0, revT: 0, svx: 0, svy: 0, mv: 0, trap: null, phone: 0
+  hp: 5, down: 0, inv: 0, revT: 0, svx: 0, svy: 0, mv: 0, trap: null, phone: 0, combo: 0, comboT: 0, roll: 0, focus: 0
 }));
-const BASE = { mom: { cd: 0.38, base: 6, ranged: true }, dad: { cd: 0.5, base: 11 }, kid: { cd: 0.22, base: 5 } };
+const BASE = { mom: { cd: 0.36, base: 6, ranged: true }, dad: { cd: 0.46, base: 11 }, kid: { cd: 0.24, base: 5 } };
+const ROLL_T = 0.32;
+const COMBO_WINDOW = 0.5;
 const lead = () => heroes[S.leader];
 const PRON = { mom: ['her', 'her', 'she'], dad: ['him', 'his', 'he'], kid: ['him', 'his', 'he'] };
 
@@ -131,7 +133,7 @@ const GOLD_R = [
   ['Rainbow Attacks', 'Every attack sparkles in rainbow colors and hits much harder.', u => u.rainbow = true],
   ['Golden Heart', 'One more heart, filled with gold.', u => u.hearts++],
   ['Star Power', 'Your attacks are now super strong.', u => u.power += 0.4],
-  ['Super Dash', 'Dashing now leaves a trail of stars!', u => { u.dash = 4; u.stars = true; }],
+  ['Star Roll', 'Rolling now leaves a trail of stars!', u => { u.dash = 4; u.stars = true; }],
   ['Friend Horn', 'Your friend meter starts full at every boss fight.', u => u.horn = true],
   ['Golden Heart', 'One more heart, filled with gold.', u => u.hearts++],
   ['Party Hat for Esper', 'A tiny party hat. Esper will love it... when you catch her.', u => u.hats.push('party')],
@@ -287,6 +289,10 @@ function initRun(sv, kid, diff, seedInput) {
     cue: {},
     themeSeen: {},
     hitstop: 0,
+    slow: 0,
+    focus: 0,
+    pdCd: 0,
+    tgt: null,
     trialFriend: null,
     ch: 1,
     maxCh: 1,
@@ -362,38 +368,20 @@ function mkEnemy(s) {
   const isElite = !!s.elite;
   const maxHpVal = Math.round(b[0] * zm * (isElite ? (easy() ? 2.6 : 4) : 1));
   return {
-    type: s.type,
-    ai: s.ai || s.type,
-    x: s.x,
-    y: s.y,
-    hx: s.x,
-    hy: s.y,
-    z: s.tier,
-    tier: s.tier,
-    dark: s.dark,
-    max: maxHpVal,
-    hp: maxHpVal,
+    type: s.type, ai: s.ai || s.type,
+    x: s.x, y: s.y, hx: s.x, hy: s.y,
+    z: s.tier, tier: s.tier, dark: s.dark,
+    max: maxHpVal, hp: maxHpVal,
     spd: b[1] * (1 + s.tier * 0.06) * (easy() ? 0.85 : 1) * (isElite ? 0.85 : 1),
-    t: rNext() * 5,
-    wt: 0,
-    wx: s.x,
-    wy: s.y,
-    face: 1,
-    flash: 0,
-    kbt: 0,
-    kx: 0,
-    ky: 0,
-    dead: false,
-    resp: 0,
-    hop: 0,
-    wind: 0,
-    cd: isElite ? 1.5 : 2,
-    chg: 0,
-    cdx: 0,
-    cdy: 0,
-    minion: s.minion,
-    worry: s.worry,
-    ...(isElite ? { elite: true, name: s.elite, sc: 1.75, r: 30, st: 'idle' } : {})
+    t: rNext() * 5, wt: 0, wx: s.x, wy: s.y,
+    face: 1, flash: 0, kbt: 0, kx: 0, ky: 0,
+    dead: false, dieT: 0, bornT: s.minion ? 0.35 : 0, resp: 0,
+    hop: 0, alt: 1, poise: 0, moving: false,
+    st: 'idle', stT: 0, stD: 0, tl: null, hitSet: new Set(),
+    cd: 0.8 + rNext() * 1.2, cdx: 0, cdy: 0, orb: rNext() < 0.5 ? 1 : -1,
+    minion: s.minion, worry: s.worry,
+    sc: isElite ? 1.75 : 1, r: isElite ? 30 : 18,
+    ...(isElite ? { elite: true, name: s.elite } : {})
   };
 }
 function spawnEnemies() {
@@ -522,30 +510,67 @@ function worryLift(e) {
   if (!w || !Rcomb.chance(0.32)) return;
   floatText(e.x, e.y, 74, Rcomb.pick(w.words), w.tcol);
 }
-function hitEnemy(e, d, ax, ay, kb) {
-  if (e.elite) {
-    kb *= 0.25;
-    if (e.ai === 'beetle' && e.fdx != null && (-ax * e.fdx - ay * e.fdy) > 0.35 && d < 900) {
-      d *= 0.3;
-      if (Rcomb.chance(0.5)) floatText(e.x, e.y, 90, 'Clank! Hit it from the side!', '#d8dde0');
+function speciesName(e) {
+  return (e.dark ? 'Shadow ' : '') + (SPECIES[e.ai] || SPECIES.slime).name;
+}
+function setSt(e, st, d = 0) { e.st = st; e.stT = 0; e.stD = d; }
+function cancelTele(e) { if (e.tl) { e.tl.done = true; e.tl = null; } }
+function flipBeetle(e) {
+  cancelTele(e);
+  e.poise = 0;
+  setSt(e, 'flip', easy() ? 3.2 : 2.4);
+  floatText(e.x, e.y, 86, 'Flipped!', '#9ff0ff');
+  burstW(e.x, e.y, 20, '#9ff0ff', 8, 160, 'st');
+}
+function staggerEnemy(e, dur) {
+  if (e.ai === 'beetle') return flipBeetle(e);
+  cancelTele(e);
+  e.poise = 0;
+  e.hop = 0;
+  setSt(e, 'stun', dur);
+  burstW(e.x, e.y, 30, '#fff6c8', 6, 120, 'st');
+}
+// o.fin: a combo finisher (breaks guards, staggers). o.pure: ignores armour (friend summons).
+function hitEnemy(e, d, ax, ay, kb, o = {}) {
+  if (e.dead) return;
+  const fin = !!o.fin;
+  const open = e.st === 'recover' || e.st === 'stun' || e.st === 'flip';
+  let col = '#ffffff';
+  if (e.ai === 'beetle' && !open && !o.pure) {
+    // The shell faces wherever the beetle faces. Hits from the front glance off.
+    const front = e.fdx != null && (-ax * e.fdx - ay * e.fdy) > 0.25;
+    if (front && fin) flipBeetle(e);
+    else if (front) {
+      d *= easy() ? 0.55 : 0.35;
+      kb *= 0.3;
+      col = '#c8d4e0';
+      part({ wx: e.x - ax * 14, wy: e.y - ay * 14, h: 0.5, life: 0.22, max: 0.22, s: 20, col: '#e8f0ff', k: 'r' });
+      tone(1250, 0.05, 'square', 0.03, 0, 0.7);
+      if (Rcomb.chance(0.3)) floatText(e.x, e.y, 96, 'Clank!', '#d8dde0');
     }
   }
+  if (open && !o.pure) { d *= 1.5; col = '#ffe27a'; }
+  if (e.elite) kb *= 0.3;
   e.hp -= d;
   e.flash = 0.12;
   e.kbt = 0.14;
   e.kx = ax * kb;
   e.ky = ay * kb;
-  floatText(e.x, e.y, 52, Math.round(d));
-  burstW(e.x, e.y, 18, '#fff6c8', 4, 120);
+  floatText(e.x, e.y, 52, Math.round(d), col);
+  burstW(e.x, e.y, 18, '#fff6c8', fin ? 9 : 4, fin ? 190 : 120, fin ? 'st' : 's');
   SFX.hit();
   addMeter(d * 0.2);
 
   if (e.hp <= 0) {
     worryLift(e);
+    cancelTele(e);
     e.dead = true;
+    e.dieT = 0.32;
+    e.hop = 0;
     e.resp = e.minion ? 1e9 : 45;
     burstW(e.x, e.y, 18, '#fff6c8', 12, 200);
     burstW(e.x, e.y, 18, Wd.REG[1 + Math.min(4, e.tier)]?.leaf || '#ffd76a', 6, 140, 'st');
+    part({ wx: e.x, wy: e.y, h: 0.12, life: 0.4, max: 0.4, s: 46 * (e.sc || 1), col: '#fff6c8', k: 'r' });
     gainXP(e.minion ? 4 : e.elite ? 60 + e.tier * 25 : 8 + e.tier * 6);
     if (e.elite) {
       e.resp = 1e9;
@@ -556,11 +581,16 @@ function hitEnemy(e, d, ax, ay, kb) {
       pickups.push({ x: e.x, y: e.y, t: 0 });
     }
     SFX.pop();
+    return;
   }
+  // Enough damage in a short time, or one finisher, knocks a creature out of its attack.
+  e.poise = (e.poise || 0) + d / e.max + (fin ? 0.6 : 0);
+  if (!open && e.poise >= (e.elite ? 1.0 : 0.55)) staggerEnemy(e, e.elite ? 0.8 : 1.0);
 }
 function hitBoss(d, fromFriend) {
   if (!B || B.beaten) return;
   if (B === BB && S.trial === 'kid' && !fromFriend) d *= [0.25, 0.55, 0.82, 1][lanternsLit()];
+  if ((B.rest || 0) > 0 && !fromFriend) d *= 1.35;
   B.hp -= d;
   B.flash = 0.1;
   floatText(B.x + ran(-40, 40), B.y, B.kind === 'king' ? 140 : 190, Math.round(d), fromFriend ? '#9affc8' : '#ffe27a');
@@ -585,51 +615,77 @@ function gainXP(n) {
   }
 }
 
+// Three-beat combo. Beats one and two are quick; the third is the finisher:
+// it hits harder, reaches further, staggers, and flips Horn Beetles.
 function heroAttack(h, mult, isLead) {
   const bs = BASE[h.id];
-  h.cd = bs.cd * (isLead ? 1 : 1.6);
-  h.atkD = h.atk = { mom: 0.24, dad: 0.34, kid: 0.17 }[h.id];
-  const tgt = nearestTarget(h.x, h.y, bs.ranged ? 470 : 175);
-  let ax = h.dir[0], ay = h.dir[1];
+  const tgt = nearestTarget(h.x, h.y, bs.ranged ? 470 : 185);
+  if (!tgt && !isLead) return;
+  const step = h.comboT > 0 ? (h.combo % 3) + 1 : 1;
+  const fin = step === 3;
+  h.combo = step;
+  h.atkD = h.atk = { mom: fin ? 0.34 : 0.22, dad: fin ? 0.46 : 0.3, kid: fin ? 0.36 : 0.18 }[h.id];
+  h.cd = bs.cd * (fin ? 1.85 : 1) * (isLead ? 1 : 1.6);
+  h.comboT = h.cd + COMBO_WINDOW;
+
+  let ax = h.dir[0], ay = h.dir[1], td = 1e9;
   if (tgt) {
-    const d = dist(h.x, h.y, tgt.x, tgt.y) || 1;
-    ax = (tgt.x - h.x) / d;
-    ay = (tgt.y - h.y) / d;
+    td = dist(h.x, h.y, tgt.x, tgt.y) || 1;
+    ax = (tgt.x - h.x) / td;
+    ay = (tgt.y - h.y) / td;
     h.dir = [ax, ay];
     h.f = (ax + ay) >= 0 ? 1 : -1;
-  } else if (!isLead) {
-    return;
   }
-  const dmg = dmgFor(h.id) * mult;
+  let dmg = dmgFor(h.id) * mult * (fin ? 1.8 : 1);
+  let counter = false;
+  if (isLead && S.focus > 0) {
+    // A blow thrown right after a clean dodge.
+    counter = true;
+    S.focus = 0;
+    dmg *= 2;
+    floatText(h.x, h.y, 96, 'Counter!', '#9ff0ff');
+    r3d.state.punch = 1;
+  }
   const a0 = Math.atan2(ay, ax);
 
   if (bs.ranged) {
-    shots.push({ x: h.x + Math.cos(a0) * 16, y: h.y + Math.sin(a0) * 16, vx: Math.cos(a0) * 620, vy: Math.sin(a0) * 620, life: 0.8, dmg, r: 12 * S.up.size, hit: new Set(), pierce: false, kind: 'spark', small: !isLead });
+    const big = fin || counter;
+    shots.push({
+      x: h.x + Math.cos(a0) * 16, y: h.y + Math.sin(a0) * 16, vx: Math.cos(a0) * (big ? 540 : 620), vy: Math.sin(a0) * (big ? 540 : 620),
+      life: 0.8, dmg, r: (big ? 20 : 12) * S.up.size, hit: new Set(), pierce: big, kind: 'spark', small: !isLead, fin: big
+    });
     for (let i = 1; i < S.up.shots; i++) {
       const side = i % 2 ? 1 : -1;
       const a = a0 + side * 1.6;
       shots.push({ x: h.x, y: h.y, vx: Math.cos(a) * 360, vy: Math.sin(a) * 360, life: 1.8, dmg: dmg * 0.85, r: 11 * S.up.size, hit: new Set(), pierce: false, kind: 'homing', side, age: 0, tg: tgt, small: !isLead });
     }
-    if (isLead) SFX.shot();
+    if (isLead) { SFX.shot(); if (big) tone(990, 0.18, 'triangle', 0.05, 0, 1.6); }
     return;
   }
 
   const dad = h.id === 'dad';
-  const rad = (dad ? 95 : 72) * (S.up.size > 1 ? 1.12 : 1);
-  const full = dad && S.up.spin;
-  const arc = dad ? 1.3 : 1.05;
-  slashes.push({ x: h.x, y: h.y, a: a0, arc: full ? Math.PI : arc, r: rad, life: dad ? 0.34 : 0.2, max: dad ? 0.34 : 0.2, col: dad ? '#a8d4ff' : '#ffe9a8', small: !isLead, glow: dad });
+  // Step into the swing.
+  const reach = dad ? 100 : 78;
+  if (td > reach * 0.55 || !tgt) {
+    const lunge = fin ? 330 : 240;
+    h.kx = ax * lunge; h.ky = ay * lunge; h.kbt = fin ? 0.11 : 0.075;
+  }
+  const rad = reach * (S.up.size > 1 ? 1.12 : 1) * (fin ? 1.3 : 1);
+  const full = fin || (dad && S.up.spin);
+  const arc = dad ? 1.3 : 1.1;
+  const life = dad ? (fin ? 0.42 : 0.3) : (fin ? 0.32 : 0.18);
+  slashes.push({ x: h.x + ax * 12, y: h.y + ay * 12, a: a0, arc: full ? Math.PI : arc, r: rad, life, max: life, col: counter ? '#9ff0ff' : dad ? '#a8d4ff' : '#ffe9a8', small: !isLead, glow: dad, fin, dir: step === 2 ? -1 : 1 });
 
   let hits = 0;
   const fx = [];
   for (const e of enemies) {
     if (e.dead) continue;
     const dx = e.x - h.x, dy = e.y - h.y, d = Math.hypot(dx, dy) || 1;
-    if (d > rad + 18) continue;
+    if (d > rad + (e.r || 18)) continue;
     let df = Math.atan2(dy, dx) - a0;
     df = Math.atan2(Math.sin(df), Math.cos(df));
     if (full || Math.abs(df) <= arc || d < 34) {
-      hitEnemy(e, dmg, dx / d, dy / d, dad ? 360 : 230);
+      hitEnemy(e, dmg, dx / d, dy / d, (dad ? 360 : 230) * (fin ? 1.7 : 1), { fin: fin && isLead });
       hits++;
       fx.push([e.x, e.y]);
     }
@@ -643,21 +699,28 @@ function heroAttack(h, mult, isLead) {
     }
   }
   if (!dad && S.up.wave) {
-    shots.push({ x: h.x, y: h.y, vx: ax * 460, vy: ay * 460, life: 0.45, dmg: dmg * 0.7, r: 22, hit: new Set(), pierce: true, kind: 'wave', a: a0 });
+    shots.push({ x: h.x, y: h.y, vx: ax * 460, vy: ay * 460, life: fin ? 0.6 : 0.45, dmg: dmg * 0.7, r: fin ? 30 : 22, hit: new Set(), pierce: true, kind: 'wave', a: a0 });
   }
-  if (dad && hits) {
+  if (dad && fin) {
+    // The slam leaves a ring on the ground whether or not it connects.
+    part({ wx: h.x + ax * 40, wy: h.y + ay * 40, h: 0.12, life: 0.45, max: 0.45, s: rad, col: '#bfe0ff', k: 'r' });
+    burstW(h.x + ax * 40, h.y + ay * 40, 6, '#d8efff', 8, 200, 'st');
+  }
+  if ((dad || fin) && hits) {
     for (const [ex, ey] of fx) {
-      part({ wx: ex, wy: ey, h: 0.2, life: 0.45, max: 0.45, s: isLead ? 60 : 40, col: '#bfe0ff', k: 'r' });
-      burstW(ex, ey, 24, '#d8efff', 5, 160, 'st');
+      part({ wx: ex, wy: ey, h: 0.2, life: 0.4, max: 0.4, s: isLead ? 56 : 38, col: dad ? '#bfe0ff' : '#fff1b8', k: 'r' });
+      burstW(ex, ey, 24, dad ? '#d8efff' : '#fff1b8', 5, 160, 'st');
     }
   }
   if (isLead) {
     if (hits) {
-      S.hitstop = dad ? 0.075 : 0.045;
-      r3d.state.shake = Math.max(r3d.state.shake, dad ? 5 : 2.5);
+      S.hitstop = fin ? 0.11 : dad ? 0.06 : 0.04;
+      r3d.state.shake = Math.max(r3d.state.shake, fin ? 9 : dad ? 5 : 2.5);
+      if (fin) r3d.state.punch = Math.max(r3d.state.punch, 0.7);
     }
-    if (dad) hits ? SFX.staffHit() : SFX.staff();
+    if (dad) hits || fin ? SFX.staffHit() : SFX.staff();
     else SFX.swing();
+    if (fin) tone(dad ? 110 : 660, 0.16, dad ? 'sine' : 'triangle', 0.06, 0, dad ? 0.6 : 1.5);
   } else if (dad && hits && Rcomb.chance(0.5)) {
     SFX.staff();
   }
@@ -683,7 +746,7 @@ function hurtHero(h, sx, sy) {
   if (h.inv > 0 || h.down > 0 || h.trap || S.cut || S.mode !== 'play') return;
   if (Rcomb.chance(S.up.def)) { blockedHit(h); h.inv = 0.6; return; }
   h.hp--;
-  h.inv = 1;
+  h.inv = easy() ? 3 : 2.2;
   const d = dist(sx, sy, h.x, h.y) || 1;
   h.kx = ((h.x - sx) / d) * 380;
   h.ky = ((h.y - sy) / d) * 380;
@@ -706,17 +769,35 @@ function revive(h, auto) {
   SFX.heal();
   toast(auto ? `${h.p.name} is back on ${PRON[h.id][1]} feet.` : 'A hug! ' + h.p.name + ' is back up.');
 }
+function perfectDodge(sx, sy) {
+  if (S.pdCd > 0) return;
+  const L = lead();
+  S.pdCd = 0.9;
+  S.focus = 2.4;
+  S.slow = 0.28;
+  r3d.state.punch = 0.6;
+  floatText(L.x, L.y, 90, 'Dodged!', '#9ff0ff');
+  part({ wx: L.x, wy: L.y, h: 0.3, life: 0.4, max: 0.4, s: 44, col: '#9ff0ff', k: 'r' });
+  tone(1320, 0.12, 'sine', 0.05, 0, 1.5);
+  addMeter(5);
+}
 function hurt(sx, sy) {
   const L = lead();
-  if (S.inv > 0 || S.dashT > 0 || S.mode !== 'play' || S.cut) return;
+  if (S.mode !== 'play' || S.cut) return;
+  // Rolling through an attack at the right moment opens a counter window.
+  if (S.dashT > 0) { perfectDodge(sx, sy); return; }
+  if (S.inv > 0) return;
   if (Rcomb.chance(S.up.def)) { blockedHit(L); S.inv = Math.max(S.inv, 0.6); return; }
   S.hp--;
   S.inv = S.up.inv;
+  S.focus = 0;
+  L.combo = 0; L.comboT = 0;
   const d = dist(sx, sy, L.x, L.y) || 1;
   L.kx = ((L.x - sx) / d) * 420;
   L.ky = ((L.y - sy) / d) * 420;
   L.kbt = 0.16;
   r3d.state.shake = 8;
+  S.hitstop = Math.max(S.hitstop, 0.06);
   SFX.hurt();
   burstW(L.x, L.y, 26, '#ff6b6b', 10);
   addMeter(6);
@@ -758,11 +839,25 @@ function faint() {
 function dash() {
   if (S.dashCd > 0 || S.cut) return;
   const L = lead();
-  S.dashT = 0.2;
-  S.dashCd = 0.55;
-  S.inv = Math.max(S.inv, 0.28);
+  // Roll the way the stick points, or the way the hero faces.
+  let ix = 0, iy = 0;
+  if (K.ArrowLeft || K.KeyA) ix--;
+  if (K.ArrowRight || K.KeyD) ix++;
+  if (K.ArrowUp || K.KeyW) iy--;
+  if (K.ArrowDown || K.KeyS) iy++;
+  ix += joy.x; iy += joy.y;
+  if (Math.hypot(ix, iy) > 0.2) {
+    let [wx, wy] = r3d.screenToWorldDir(ix, iy);
+    const wl = Math.hypot(wx, wy) || 1;
+    L.dir = [wx / wl, wy / wl];
+  }
+  S.dashT = ROLL_T;
+  S.dashCd = 0.62;
+  S.inv = Math.max(S.inv, ROLL_T + 0.04);
+  L.atk = 0;
+  L.kbt = 0;
   SFX.dash();
-  burstW(L.x, L.y, 6, '#ffffff', 8, 90);
+  burstW(L.x, L.y, 6, '#ffffff', 6, 90);
 }
 function switchLeader() {
   if (S.cut) return;
@@ -834,7 +929,7 @@ function applySummon(s) {
   }
   if (B && B.active && !B.beaten) hitBoss(B.max * 0.25, true);
   for (const e of enemies) {
-    if (!e.dead && dist(e.x, e.y, s.tx, s.ty) < 650) hitEnemy(e, 999, 0, 0, 0);
+    if (!e.dead && dist(e.x, e.y, s.tx, s.ty) < 650) hitEnemy(e, 999, 0, 0, 0, { pure: true });
   }
   S.hp = Math.min(maxHp(), S.hp + 3);
   heartsFx(L.x, L.y, 10);
@@ -1049,6 +1144,7 @@ function updBoss(dt) {
   B.t += dt;
   B.flash = Math.max(0, B.flash - dt);
   B.stun = Math.max(0, (B.stun || 0) - dt);
+  B.rest = Math.max(0, (B.rest || 0) - dt);
   const hpf = B.hp / B.max;
   const ph = B.kind === 'king' ? (hpf < 0.5 ? 2 : 1) : (hpf < 0.33 ? 3 : hpf < 0.66 ? 2 : 1);
   if (ph !== B.phase) {
@@ -1098,6 +1194,7 @@ function updBoss(dt) {
       B.y = lerp(B.hy0, B.hy1, k);
       if (B.hop >= 1) {
         B.hop = 0;
+        B.rest = easy() ? 1.5 : 1.1;
         r3d.state.shake = 14;
         SFX.boom();
         part({ wx: B.x, wy: B.y, h: 0.1, life: 0.5, max: 0.5, s: 125, col: '#9ae06a', k: 'r' });
@@ -1121,8 +1218,10 @@ function updBoss(dt) {
       return;
     }
     const dx = L.x - B.x, dy = L.y - B.y, d = Math.hypot(dx, dy) || 1;
-    if (d > 125) { B.x += (dx / d) * 42 * dt; B.y += (dy / d) * 42 * dt; }
-    if (d < B.r + 8) hurt(B.x, B.y);
+    if (B.rest <= 0) {
+      if (d > 125) { B.x += (dx / d) * 42 * dt; B.y += (dy / d) * 42 * dt; }
+      if (d < B.r + 8) hurt(B.x, B.y);
+    }
     B.cd -= dt;
     if (B.cd <= 0) {
       const opts = B.phase === 1 ? [['jump', 4], ['spawn', 1]] : [['jump', 3], ['spawn', 1]];
@@ -1387,9 +1486,28 @@ function autoOutfit() {
 }
 
 // ---------- Companions ----------
+// Where is it unsafe to stand? Returns a direction to step out of the nearest danger zone.
+function dangerAt(x, y, pad = 26) {
+  for (const t of tele) {
+    if (t.done) continue;
+    if (t.type === 'circle') {
+      const d = dist(x, y, t.x, t.y);
+      if (d < t.r + pad) return d > 1 ? [(x - t.x) / d, (y - t.y) / d] : [1, 0];
+    } else {
+      const c = Math.cos(t.a), sn = Math.sin(t.a);
+      const dx = x - t.x, dy = y - t.y;
+      const al = dx * c + dy * sn, pp = -dx * sn + dy * c;
+      if (al > -20 && al < t.len + 20 && Math.abs(pp) < t.w / 2 + pad) { const sg = pp >= 0 ? 1 : -1; return [-sn * sg, c * sg]; }
+    }
+  }
+  return null;
+}
+
 function updCompanion(h, dt, slot) {
   const L = lead();
   h.cd = Math.max(0, h.cd - dt);
+  h.comboT = Math.max(0, (h.comboT || 0) - dt);
+  if (h.comboT <= 0) h.combo = 0;
   h.atk = Math.max(0, h.atk - dt);
   h.inv = Math.max(0, (h.inv || 0) - dt);
   if (h.down > 0) {
@@ -1408,6 +1526,15 @@ function updCompanion(h, dt, slot) {
   if (dL > 480) {
     h.x = L.x - L.dir[0] * 48 + ran(-16, 16);
     h.y = L.y - L.dir[1] * 48 + ran(-16, 16);
+    return;
+  }
+  // Family members read the ground too: they step out of marked danger.
+  const dz = S.cut ? null : dangerAt(h.x, h.y, 36);
+  if (dz) {
+    const sp = 320 * S.up.speed;
+    h.x += dz[0] * sp * dt; h.y += dz[1] * sp * dt;
+    h.dir = dz; h.moving = true; h.w += dt * 13;
+    Wd.collide(h, 13, S);
     return;
   }
   let tgt = null;
@@ -1524,7 +1651,7 @@ addEventListener('blur', () => {
 function syncPauseLabels() {
   $('pSeedCode').textContent = S.seedCode;
   $('bDiff').textContent = 'Difficulty: ' + (easy() ? 'Easy' : 'Normal');
-  $('bQual').textContent = 'Graphics: ' + (r3d.state.quality === 'pbr' ? 'Cozy PBR' : 'Retro Micro 3D');
+  $('bQual').textContent = 'Graphics: ' + (r3d.state.quality === 'pbr' ? 'Diorama (soft focus + glow)' : 'Simple (faster)');
   const m = r3d.state.moodOverride;
   const mNames = { golden: 'Golden Hour', amber_morning: 'Morning', storybook_dusk: 'Dusk' };
   $('bMood').textContent = 'Lighting: ' + (m === 'auto' ? `Auto (${mNames[r3d.state.mood] || r3d.state.mood})` : (mNames[m] || m));
@@ -1738,7 +1865,13 @@ function update(dt) {
   const wl = Math.hypot(wx, wy);
   if (wl > 0) { wx /= wl; wy /= wl; }
 
-  const spd = (L.id === 'kid' ? 275 : 255) * S.up.speed;
+  // Swinging roots you for a beat: attacks are a commitment.
+  const spd = (L.id === 'kid' ? 275 : 255) * S.up.speed * (L.atk > 0 ? (BASE[L.id].ranged ? 0.55 : 0.25) : 1);
+  L.comboT = Math.max(0, (L.comboT || 0) - dt);
+  if (L.comboT <= 0) L.combo = 0;
+  S.focus = Math.max(0, (S.focus || 0) - dt);
+  S.pdCd = Math.max(0, (S.pdCd || 0) - dt);
+  S.tgt = S.cut ? null : nearestTarget(L.x, L.y, BASE[L.id].ranged ? 470 : 230);
   if (mm > 0.15) {
     L.dir = [wx, wy];
     if (Math.abs(ix) > 0.1) L.f = ix < 0 ? -1 : 1;
@@ -1746,8 +1879,9 @@ function update(dt) {
   let vx = wx * spd * mm, vy = wy * spd * mm;
   if (S.dashT > 0) {
     S.dashT -= dt;
-    vx = L.dir[0] * 255 * S.up.speed * S.up.dash * 1.3;
-    vy = L.dir[1] * 255 * S.up.speed * S.up.dash * 1.3;
+    const rk = 0.55 + 0.9 * (S.dashT / ROLL_T);
+    vx = L.dir[0] * 255 * S.up.speed * S.up.dash * 0.82 * rk;
+    vy = L.dir[1] * 255 * S.up.speed * S.up.dash * 0.82 * rk;
     if (Rcomb.chance(dt * 36)) {
       burstW(L.x + ran(-8, 8), L.y + ran(-8, 8), 14, S.up.stars ? '#ffe27a' : '#ffffff', 1, 60, S.up.stars ? 'st' : 's');
     }
@@ -1775,7 +1909,7 @@ function update(dt) {
   S.dashCd = Math.max(0, S.dashCd - dt);
   L.cd = Math.max(0, L.cd - dt);
   L.atk = Math.max(0, L.atk - dt);
-  if (atkHeld && L.cd <= 0 && !S.cut) heroAttack(L, 1, true);
+  if (atkHeld && L.cd <= 0 && !S.cut && S.dashT <= 0) heroAttack(L, 1, true);
 
   let slot = 0;
   heroes.forEach((h, i) => { if (i !== S.leader) updCompanion(h, dt, slot++); });
@@ -1853,6 +1987,7 @@ function update(dt) {
   updBoss(dt);
 
   for (const t of tele) {
+    if (t.done) continue;
     t.t += dt;
     if (t.t < t.max) continue;
     t.done = true;
@@ -1899,70 +2034,23 @@ function update(dt) {
 
   for (const e of enemies) {
     if (e.dead) {
+      e.dieT = Math.max(0, (e.dieT || 0) - dt);
       e.resp -= dt;
       if (e.resp <= 0 && dist(L.x, L.y, e.hx, e.hy) > 900) {
-        Object.assign(e, { dead: false, hp: e.max, x: e.hx, y: e.hy });
+        Object.assign(e, { dead: false, hp: e.max, x: e.hx, y: e.hy, st: 'idle', stT: 0, bornT: 0.35, poise: 0, alt: 1, hop: 0, cd: 1 });
       }
       continue;
     }
     e.t += dt; e.flash = Math.max(0, e.flash - dt); e.cd -= dt;
+    e.poise = Math.max(0, (e.poise || 0) - dt * 0.12);
+    if (e.bornT > 0) e.bornT -= dt;
     if (e.kbt > 0) {
       e.kbt -= dt; e.x += e.kx * dt; e.y += e.ky * dt;
       if (e.ai !== 'crow') Wd.collide(e, 14, S);
-      continue;
+      if (e.st !== 'strike') continue;
     }
     if (summon && summon.t < 1.3 && dist(e.x, e.y, summon.tx, summon.ty) < 420) continue;
-    if (e.elite) { eliteAI(e, dt); continue; }
-    const tg = !S.cut && (e.minion || dist(e.x, e.y, e.hx, e.hy) < 700) ? pickTarget(e, easy() ? 250 : 340) : null;
-    const aggro = !!tg, dP = tg ? dist(e.x, e.y, tg.x, tg.y) : 1e9;
-    if (e.ai === 'beetle') {
-      if (e.chg > 0) {
-        e.chg -= dt; e.x += e.cdx * 430 * dt; e.y += e.cdy * 430 * dt; Wd.collide(e, 16, S);
-        for (const h of heroes) if (dist(e.x, e.y, h.x, h.y) < 32) hurtHero(h, e.x, e.y);
-        continue;
-      }
-      if (e.wind > 0) {
-        e.wind -= dt;
-        if (e.wind <= 0) {
-          e.chg = 0.5;
-          const t2 = tg || L, d = dist(e.x, e.y, t2.x, t2.y) || 1;
-          e.cdx = (t2.x - e.x) / d; e.cdy = (t2.y - e.y) / d;
-        }
-        continue;
-      }
-      if (aggro && dP < 280 && e.cd <= 0) { e.wind = 0.6; e.cd = 2.6; continue; }
-    }
-    let tx, ty;
-    if (aggro) { tx = tg.x; ty = tg.y; }
-    else {
-      if (e.t > e.wt) { e.wt = e.t + ran(1.5, 3); e.wx = e.hx + ran(-140, 140); e.wy = e.hy + ran(-140, 140); }
-      tx = e.wx; ty = e.wy;
-    }
-    let dx = tx - e.x, dy = ty - e.y;
-    const d = Math.hypot(dx, dy) || 1;
-    let sp = e.spd * (aggro ? 1 : 0.45);
-    dx /= d; dy /= d;
-    if (e.ai === 'slime') {
-      const ph = (e.t * 1.5) % 1;
-      sp *= ph < 0.45 ? 1.7 : 0.1;
-      e.hop = ph < 0.45 ? Math.sin((ph / 0.45) * Math.PI) : 0;
-    }
-    if (e.ai === 'crow' && aggro) {
-      const w = Math.sin(e.t * 3) * 0.9, nx = dx - dy * w, ny = dy + dx * w, nl = Math.hypot(nx, ny) || 1;
-      dx = nx / nl; dy = ny / nl;
-    }
-    if (d > 8) {
-      e.x += dx * sp * dt; e.y += dy * sp * dt;
-      e.fdx = dx; e.fdy = dy;
-      if (Math.abs(dx + dy) > 0.1) e.face = (dx + dy) < 0 ? -1 : 1;
-    }
-    if (e.ai !== 'crow') Wd.collide(e, 14, S);
-    if (tg && dP < 34) {
-      e.tt = (e.tt || 0) + dt;
-      if (e.tt > (easy() ? 0.6 : 0.28)) { hurtHero(tg, e.x, e.y); e.tt = -0.8; }
-    } else if (e.tt > 0) {
-      e.tt = Math.max(0, e.tt - dt * 2);
-    }
+    enemyAI(e, dt);
   }
 
   for (const s of shots) {
@@ -2011,65 +2099,186 @@ function update(dt) {
   shots = shots.filter(s => s.life > 0);
 }
 
-function eliteAI(e, dt) {
-  const tg = S.cut ? null : pickTarget(e, 460), sc = e.sc;
-  for (const h of heroes) if (!h.down && !h.trap && dist(e.x, e.y, h.x, h.y) < 26 * sc) hurtHero(h, e.x, e.y);
-  if (e.st === 'wind') { e.wind -= dt; if (e.wind <= 0) { e.st = 'act'; e.actT = 0; } return; }
-  if (e.st === 'act') {
-    e.actT += dt;
-    if (e.ai === 'acorn' || e.ai === 'beetle') {
-      const sp = e.ai === 'beetle' ? 680 : 600;
-      e.x += e.cdx * sp * dt; e.y += e.cdy * sp * dt; Wd.collide(e, 24, S);
-      if (e.actT > e.len / sp) { e.st = 'idle'; e.cd = 2.8; }
-    } else if (e.ai === 'slime') {
-      const k = Math.min(1, e.actT / 0.9);
-      e.x = lerp(e.hx0, e.hx1, k); e.y = lerp(e.hy0, e.hy1, k);
-      e.hop = Math.sin(k * Math.PI) * 2.4;
-      if (k >= 1) {
-        e.hop = 0; e.st = 'idle'; e.cd = 3; r3d.state.shake = 10; SFX.boom();
-        part({ wx: e.x, wy: e.y, h: 0.1, life: 0.5, max: 0.5, s: 120, col: '#9ae06a', k: 'r' });
-        for (const h of heroes) if (!h.down && !h.trap && dist(h.x, h.y, e.x, e.y) < 125) hurtHero(h, e.x, e.y);
-        for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; eShots.push({ x: e.x, y: e.y, vx: Math.cos(a) * 220, vy: Math.sin(a) * 220, life: 1.6, r: 12, sp: 0, kind: 'goo' }); }
-      }
-    } else {
-      const dx = e.hx1 - e.x, dy = e.hy1 - e.y, d = Math.hypot(dx, dy);
-      if (d < 20 || e.actT > 1.2) {
-        e.st = 'idle'; e.cd = 2.6; SFX.boom();
-        for (const h of heroes) if (!h.down && !h.trap && dist(h.x, h.y, e.x, e.y) < 95) hurtHero(h, e.x, e.y);
-        burstW(e.x, e.y, 10, '#2a2a3a', 14, 200);
-      } else { e.x += (dx / d) * 720 * dt; e.y += (dy / d) * 720 * dt; }
+// ---------- Creature behaviour ----------
+// Every creature follows the same readable loop:
+//   chase -> wind (a tell, with the danger zone drawn on the ground) -> strike -> recover (wide open).
+// Nothing hurts you just by touching you. Only a strike does.
+const AI = {
+  acorn:  { range: 220, wind: 0.6,  rec: 0.95, cd: [1.5, 2.4] },
+  slime:  { range: 210, wind: 0.62, rec: 1.0,  cd: [1.4, 2.2] },
+  crow:   { range: 270, wind: 0.55, rec: 1.3,  cd: [1.9, 2.9] },
+  beetle: { range: 260, wind: 0.75, rec: 0.85, cd: [2.0, 3.0] }
+};
+function windingCount() {
+  let n = 0;
+  for (const e of enemies) if (!e.dead && !e.elite && (e.st === 'wind' || e.st === 'strike')) n++;
+  return n;
+}
+function beginWind(e, tg) {
+  const A = AI[e.ai] || AI.slime, el = !!e.elite;
+  const d = dist(e.x, e.y, tg.x, tg.y) || 1;
+  e.cdx = e.fdx = (tg.x - e.x) / d;
+  e.cdy = e.fdy = (tg.y - e.y) / d;
+  const w = A.wind * (easy() ? 1.35 : 1) * (el ? 1.3 : 1);
+  setSt(e, 'wind', w);
+  cancelTele(e);
+  e.hitSet.clear();
+  e.run = 0;
+  if (e.ai === 'slime') {
+    const reach = Math.min(d + 10, el ? 340 : 240);
+    e.hx0 = e.x; e.hy0 = e.y;
+    e.hx1 = e.x + e.cdx * reach; e.hy1 = e.y + e.cdy * reach;
+    e.leapT = el ? 0.8 : 0.55;
+    e.tl = { type: 'circle', x: e.hx1, y: e.hy1, r: el ? 125 : 74, t: 0, max: w + e.leapT, silent: true };
+  } else {
+    e.len = e.ai === 'acorn' ? (el ? 480 : 290) : e.ai === 'crow' ? Math.min(el ? 520 : 400, d + 130) : (el ? 520 : 320);
+    e.tl = { type: 'line', x: e.x, y: e.y, a: Math.atan2(e.cdy, e.cdx), len: e.len + 20, w: (e.ai === 'crow' ? 42 : 52) * (el ? 1.5 : 1), t: 0, max: w, silent: true };
+  }
+  tele.push(e.tl);
+  if (dist(e.x, e.y, lead().x, lead().y) < 600) {
+    tone(e.ai === 'crow' ? 880 : e.ai === 'slime' ? 180 : 260, 0.14, e.ai === 'crow' ? 'sawtooth' : 'triangle', 0.03, 0, e.ai === 'crow' ? 0.7 : 1.5);
+  }
+  if (el && e.ai === 'crow' && !e.called) {
+    e.called = true;
+    for (let i = 0; i < 3; i++) enemies.push(mkEnemy({ x: e.x + ran(-80, 80), y: e.y + ran(-80, 80), type: e.type, ai: 'crow', tier: e.tier, minion: true, worry: e.worry, dark: e.dark }));
+    toast(e.name + ' called the flock!');
+  }
+}
+function endStrike(e) {
+  const A = AI[e.ai] || AI.slime;
+  setSt(e, 'recover', A.rec * (easy() ? 1.35 : 1) * (e.elite ? 0.9 : 1));
+  e.cd = ran(A.cd[0], A.cd[1]) * (e.elite ? 0.8 : 1);
+  e.hop = 0;
+}
+function strikeStep(e, dt) {
+  const el = !!e.elite, sc = e.sc || 1;
+  if (e.ai === 'slime') {
+    const k = Math.min(1, e.stT / e.leapT);
+    e.x = lerp(e.hx0, e.hx1, k);
+    e.y = lerp(e.hy0, e.hy1, k);
+    e.hop = Math.sin(k * Math.PI);
+    if (k >= 1) {
+      const r = el ? 125 : 74;
+      part({ wx: e.x, wy: e.y, h: 0.1, life: 0.45, max: 0.45, s: r, col: e.dark ? '#d0a8ff' : '#b8f08a', k: 'r' });
+      burstW(e.x, e.y, 6, '#e6d8b0', el ? 12 : 6, 170);
+      if (el) { r3d.state.shake = Math.max(r3d.state.shake, 10); SFX.boom(); }
+      else tone(120, 0.14, 'sine', 0.07, 0, 0.5);
+      for (const h of heroes) if (!h.down && !h.trap && dist(h.x, h.y, e.x, e.y) < r + 6) hurtHero(h, e.x, e.y);
+      if (el) for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; eShots.push({ x: e.x, y: e.y, vx: Math.cos(a) * 220, vy: Math.sin(a) * 220, life: 1.6, r: 12, sp: 0, kind: 'goo' }); }
+      endStrike(e);
     }
     return;
   }
-  e.cd -= dt; e.hop = 0;
-  let tx = e.hx, ty = e.hy, sp = e.spd * 0.5;
-  if (tg) {
-    tx = tg.x; ty = tg.y; sp = e.spd;
-    const d = dist(e.x, e.y, tg.x, tg.y);
-    e.fdx = (tg.x - e.x) / (d || 1); e.fdy = (tg.y - e.y) / (d || 1);
-    if (e.ai === 'crow' && !e.called) {
-      e.called = true;
-      for (let i = 0; i < 3; i++) enemies.push(mkEnemy({ x: e.x + ran(-80, 80), y: e.y + ran(-80, 80), type: e.type, ai: 'crow', tier: e.tier, minion: true, worry: e.worry, dark: e.dark }));
-      toast(e.name + ' called the flock!');
+  const sp = e.ai === 'acorn' ? (el ? 600 : 470) : e.ai === 'crow' ? (el ? 680 : 560) : (el ? 640 : 410);
+  const px = e.x, py = e.y;
+  e.x += e.cdx * sp * dt;
+  e.y += e.cdy * sp * dt;
+  e.run += sp * dt;
+  e.moving = true;
+  if (e.ai !== 'crow') Wd.collide(e, el ? 24 : 15, S);
+  if (Rcomb.chance(dt * 22)) burstW(e.x, e.y, 4, e.ai === 'crow' ? '#c8d0ff' : '#e6d8b0', 1, 50);
+  for (const h of heroes) {
+    if (!h.down && !h.trap && !e.hitSet.has(h) && dist(e.x, e.y, h.x, h.y) < 30 * sc) { e.hitSet.add(h); hurtHero(h, e.x, e.y); }
+  }
+  // Charging head-first into a tree is its own punishment.
+  if (e.ai !== 'crow' && e.stT > 0.1 && dist(px, py, e.x, e.y) < sp * dt * 0.4) {
+    floatText(e.x, e.y, 80, 'Bonk!', '#ffe27a');
+    r3d.state.shake = Math.max(r3d.state.shake, 5);
+    tone(140, 0.12, 'square', 0.05, 0, 0.5);
+    e.cd = 1.2;
+    staggerEnemy(e, 1.5);
+    return;
+  }
+  if (e.run >= e.len) {
+    if (e.ai === 'crow' && el) {
+      SFX.boom();
+      part({ wx: e.x, wy: e.y, h: 0.1, life: 0.45, max: 0.45, s: 95, col: '#c8b8ff', k: 'r' });
+      for (const h of heroes) if (!h.down && !h.trap && dist(h.x, h.y, e.x, e.y) < 95) hurtHero(h, e.x, e.y);
     }
-    if (e.cd <= 0 && d < 430) {
-      e.st = 'wind';
-      if (e.ai === 'acorn' || e.ai === 'beetle') {
-        e.wind = e.ai === 'beetle' ? 1.1 : 0.9; e.cdx = e.fdx; e.cdy = e.fdy; e.len = Math.min(480, d + 140);
-        tele.push({ type: 'line', x: e.x, y: e.y, a: Math.atan2(e.cdy, e.cdx), len: e.len, w: 64, t: 0, max: e.wind, silent: true });
-      } else if (e.ai === 'slime') {
-        e.wind = 0.7; e.hx0 = e.x; e.hy0 = e.y; e.hx1 = tg.x; e.hy1 = tg.y;
-        tele.push({ type: 'circle', x: tg.x, y: tg.y, r: 125, t: 0, max: e.wind + 0.9, silent: true });
-      } else {
-        e.wind = 0.9; e.hx1 = tg.x; e.hy1 = tg.y;
-        tele.push({ type: 'circle', x: tg.x, y: tg.y, r: 95, t: 0, max: e.wind + 0.3, silent: true });
-      }
-      return;
+    endStrike(e);
+  }
+}
+function enemyAI(e, dt) {
+  const A = AI[e.ai] || AI.slime, el = !!e.elite;
+  e.stT += dt;
+  e.moving = false;
+  if (e.ai === 'crow') {
+    const want = e.st === 'recover' || e.st === 'stun' ? 0 : e.st === 'strike' ? 0.12 : 1;
+    e.alt += (want - e.alt) * Math.min(1, dt * (want > e.alt ? 2.5 : 10));
+  }
+  if (e.st === 'stun' || e.st === 'flip' || e.st === 'recover') {
+    if (e.stT >= e.stD) setSt(e, 'idle');
+    return;
+  }
+  if (e.st === 'wind') {
+    if (e.stT >= e.stD) { cancelTele(e); setSt(e, 'strike', 0); }
+    return;
+  }
+  if (e.st === 'strike') { strikeStep(e, dt); return; }
+
+  const leash = e.minion || el || dist(e.x, e.y, e.hx, e.hy) < 700;
+  const tg = !S.cut && leash ? pickTarget(e, el ? 480 : easy() ? 280 : 350) : null;
+  if (!tg) {
+    if (e.st !== 'idle') setSt(e, 'idle');
+    if (e.t > e.wt) { e.wt = e.t + ran(1.5, 3.2); e.wx = e.hx + ran(-140, 140); e.wy = e.hy + ran(-140, 140); }
+    moveEnemy(e, e.wx, e.wy, e.spd * 0.42, dt, 10);
+    return;
+  }
+  if (e.st !== 'chase') {
+    setSt(e, 'chase');
+    if (!S.seen['sp_' + e.ai] && dist(e.x, e.y, lead().x, lead().y) < 420) {
+      S.seen['sp_' + e.ai] = true;
+      toast((SPECIES[e.ai] || SPECIES.slime).tip);
     }
   }
+  const dx = tg.x - e.x, dy = tg.y - e.y, d = Math.hypot(dx, dy) || 1;
+  const ux = dx / d, uy = dy / d;
+  const range = A.range * (el ? 1.5 : 1);
+  if (e.cd <= 0 && d < range && e.hop < 0.05 && (el || windingCount() < (easy() ? 1 : 2))) {
+    beginWind(e, tg);
+    return;
+  }
+  if (e.ai === 'crow') {
+    // Circle the party just out of reach.
+    const want = 205;
+    const rad = clamp((d - want) / 80, -1, 1);
+    const tx = ux * rad + -uy * e.orb * 0.9, ty = uy * rad + ux * e.orb * 0.9;
+    const tl = Math.hypot(tx, ty) || 1;
+    e.x += (tx / tl) * e.spd * dt;
+    e.y += (ty / tl) * e.spd * dt;
+    e.fdx = ux; e.fdy = uy;
+    e.moving = true;
+    return;
+  }
+  if (e.ai === 'slime') {
+    const ph = (e.t * 1.5) % 1;
+    const hopping = ph < 0.45 && d > 110;
+    e.hop = hopping ? Math.sin((ph / 0.45) * Math.PI) : 0;
+    e.fdx = ux; e.fdy = uy;
+    if (hopping) { e.x += ux * e.spd * 1.7 * dt; e.y += uy * e.spd * 1.7 * dt; e.moving = true; }
+    Wd.collide(e, 14, S);
+    return;
+  }
+  // Boars and beetles close in, then pace sideways while they pick their moment.
+  const hold = e.ai === 'acorn' ? 165 : 150;
+  if (d > hold + 20) moveEnemy(e, tg.x, tg.y, e.spd, dt, 0);
+  else if (d < hold - 50) moveEnemy(e, e.x - ux * 60, e.y - uy * 60, e.spd * 0.6, dt, 0);
+  else moveEnemy(e, e.x - uy * e.orb * 60, e.y + ux * e.orb * 60, e.spd * 0.45, dt, 0);
+  e.fdx = ux; e.fdy = uy;
+}
+function moveEnemy(e, tx, ty, sp, dt, stop) {
   const dx = tx - e.x, dy = ty - e.y, d = Math.hypot(dx, dy) || 1;
-  if (d > 40) { e.x += (dx / d) * sp * dt; e.y += (dy / d) * sp * dt; if (Math.abs(dx + dy) > 0.1) e.face = (dx + dy) < 0 ? -1 : 1; }
-  if (e.ai !== 'crow') Wd.collide(e, 24, S);
+  if (d <= stop) return;
+  if (e.ai === 'slime') {
+    const ph = (e.t * 1.5) % 1;
+    e.hop = ph < 0.45 ? Math.sin((ph / 0.45) * Math.PI) : 0;
+    sp *= ph < 0.45 ? 1.7 : 0.1;
+  }
+  e.x += (dx / d) * sp * dt;
+  e.y += (dy / d) * sp * dt;
+  e.fdx = dx / d; e.fdy = dy / d;
+  e.moving = true;
+  if (e.ai !== 'crow') Wd.collide(e, e.elite ? 24 : 14, S);
 }
 
 function zoneMusic() {
@@ -2096,6 +2305,8 @@ function syncActors3D(t) {
     rig.root.visible = !blink;
     const hopY = isL && S.hopT > 0 ? Math.sin((1 - S.hopT / 0.6) * Math.PI) * 1.8 : 0;
     rig.root.position.set(to3X(h.x), hAt(h.x, h.y), to3Z(h.y));
+    h.roll = isL && S.dashT > 0 ? S.dashT / ROLL_T : 0;
+    h.focus = isL ? S.focus : 0;
     rig.update(h, isL, S.outfit, hopY, t);
   });
 
@@ -2140,7 +2351,7 @@ function syncActors3D(t) {
       rig = createEnemyRig(r3d.THREE, e);
       if (e.worry) {
         const wc = fx3d.createWorryCharm(e.worry);
-        wc.position.y = (e.ai === 'crow' ? 2.1 : 1.35) * (e.sc || 1);
+        wc.position.y = rig.height + 0.3;
         rig.root.add(wc);
         rig.worryCharm = wc;
       }
@@ -2148,14 +2359,15 @@ function syncActors3D(t) {
       enemyRigs.set(e, rig);
     }
     seenEnemies.add(e);
-    const vis = !e.dead && Math.abs(e.x - lx) < 2800;
+    const vis = (!e.dead || e.dieT > 0) && Math.abs(e.x - lx) < 1900;
     rig.root.visible = vis;
     if (vis) {
       rig.root.position.set(to3X(e.x), hAt(e.x, e.y), to3Z(e.y));
       rig.update(0.016, e);
       if (rig.worryCharm) {
         rig.worryCharm.rotation.y = t * 2.2;
-        rig.worryCharm.position.y = ((e.ai === 'crow' ? 2.15 : 1.35) * (e.sc || 1)) + Math.sin(t * 3 + e.hx) * 0.08;
+        rig.worryCharm.position.y = rig.height + 0.3 + Math.sin(t * 3 + e.hx) * 0.08;
+        rig.worryCharm.visible = !e.dead;
       }
     }
   }
@@ -2254,16 +2466,20 @@ function drawHUD(dt) {
   const L = lead();
   for (const e of enemies) {
     if (e.dead || Math.abs(e.x - L.x) > 1400) continue;
-    if (e.elite || e.hp < e.max) {
-      const p = r3d.projectToScreen(e.x, e.y, (e.ai === 'crow' ? 2.4 : 1.7) * (e.sc || 1));
-      if (!p.visible) continue;
-      if (e.elite) {
-        txt(e.name, p.x, p.y - 12, 13, '#fff3e0', 'center', 700, 4);
-        ctx.fillStyle = 'rgba(20,30,20,.65)'; rr(p.x - 32, p.y - 2, 64, 6, 3);
-        ctx.fillStyle = '#e0574a'; rr(p.x - 32, p.y - 2, 64 * Math.max(0, e.hp / e.max), 6, 3);
-      } else {
-        ctx.fillStyle = 'rgba(20,30,20,.55)'; rr(p.x - 16, p.y, 32, 4.5, 2);
-        ctx.fillStyle = '#d9534f'; rr(p.x - 16, p.y, 32 * Math.max(0, e.hp / e.max), 4.5, 2);
+    const awake = e.st !== 'idle';
+    if (!(e.elite || awake || e.hp < e.max)) continue;
+    const p = r3d.projectToScreen(e.x, e.y, (e.ai === 'crow' ? 0.9 + 1.2 * (e.alt ?? 1) : e.ai === 'acorn' ? 1.3 : 1.15) * (e.sc || 1) + 0.25);
+    if (!p.visible) continue;
+    if (e.elite) {
+      txt(e.name, p.x, p.y - 14, 14, '#ffe9a8', 'center', 700, 4);
+      ctx.fillStyle = 'rgba(24,18,48,.7)'; rr(p.x - 34, p.y - 3, 68, 7, 3.5);
+      ctx.fillStyle = '#ffb24a'; rr(p.x - 33, p.y - 2, 66 * Math.max(0, e.hp / e.max), 5, 2.5);
+    } else {
+      // Say what it is, so nobody has to guess.
+      txt(speciesName(e), p.x, p.y - 9, 11.5, e.dark ? '#e0d0ff' : '#fff8e7', 'center', 600, 3.5);
+      if (e.hp < e.max) {
+        ctx.fillStyle = 'rgba(24,18,48,.65)'; rr(p.x - 17, p.y - 1, 34, 5, 2.5);
+        ctx.fillStyle = '#ff7a6a'; rr(p.x - 16, p.y, 32 * Math.max(0, e.hp / e.max), 3, 1.5);
       }
     }
   }
@@ -2476,6 +2692,7 @@ function frame(now) {
   last = now;
   const rdt = dt;
   if (S.hitstop > 0) { S.hitstop -= dt; dt *= 0.06; }
+  else if (S.slow > 0) { S.slow -= dt; dt *= 0.3; }
 
   try {
     if (S.mode !== 'pause') S.t += dt;
@@ -2532,7 +2749,7 @@ function frame(now) {
       S._goldOk = goldOk();
       const nearLights = props3d.updateWorldProps(S.t, S, to3X(L.x), to3Z(L.y));
       syncActors3D(S.t);
-      fx3d.sync(Wd, S, { tele, shots, eShots, slashes, pickups, parts }, S.t);
+      fx3d.sync(Wd, S, { tele, shots, eShots, slashes, pickups, parts, target: S.mode === 'play' && !S.cut ? S.tgt : null }, S.t);
 
       const curReg = Wd.REG[Wd.regIdx(L.x)];
       r3d.updateAtmosphere(rdt, S.t, L.x, curReg.id, fearScale(), nearLights);

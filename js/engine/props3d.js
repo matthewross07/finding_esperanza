@@ -2,16 +2,16 @@
 import { SCALE, to3X, to3Z } from './renderer3d.js';
 
 const TREE_PALETTES = {
-  round:   [0x28562b, 0x386e37, 0x4b8744],
-  round2:  [0x3b582c, 0x4d7038, 0x628a46],
-  maple:   [0xa8431c, 0xc96a22, 0xe4962c],
-  pine:    [0x163d2b, 0x1e4f37, 0x296545, 0x377d55],
-  tall:    [0x1e4726, 0x2a5d30, 0x3c763e],
-  dark:    [0x323958, 0x444c72, 0x59628e],
-  topiary: [0x2a5627, 0x3b7034, 0x518b44]
+  round:   [0x4fae6c, 0x63c076, 0x80d282],
+  round2:  [0x8fb654, 0xa8c862, 0xc4da76],
+  maple:   [0xe8683e, 0xf28c46, 0xf8b456],
+  pine:    [0x2d7f7c, 0x38948a, 0x48aa96, 0x62c0a2],
+  tall:    [0x3a9468, 0x4caa72, 0x66be80],
+  dark:    [0x5850aa, 0x6e64c4, 0x8c80dc],
+  topiary: [0x4fae6c, 0x63c076, 0x80d282]
 };
 
-const FLOWER_COLS = [0xf29cb8, 0xf7d85c, 0xfaf5eb, 0xb89ee6, 0xf29656, 0x8cc2f0];
+const FLOWER_COLS = [0xff9ec0, 0xffe070, 0xffffff, 0xc4a8ff, 0xffa066, 0x9ad4ff];
 
 function createPawTexture(THREE) {
   const cv = document.createElement('canvas');
@@ -366,11 +366,11 @@ export function buildWorldProps3D(r3d, W) {
     if (!items.length) return;
     const stGeo = new THREE.CylinderGeometry(0.055, 0.08, 0.2, 6);
     stGeo.translate(0, 0.1, 0);
-    const capGeo = new THREE.SphereGeometry(0.2, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.52);
+    const capGeo = new THREE.SphereGeometry(0.2, 7, 3, 0, Math.PI * 2, 0, Math.PI * 0.52);
     capGeo.translate(0, 0.18, 0);
     const stMat = new THREE.MeshStandardMaterial({ color: isPurple ? 0xd9cef0 : 0xf3ead8, roughness: 0.85 });
     const capMat = isPurple
-      ? new THREE.MeshStandardMaterial({ color: 0xc298ff, emissive: 0x7b4ce0, emissiveIntensity: 0.55, roughness: 0.45, flatShading: true })
+      ? new THREE.MeshStandardMaterial({ color: 0x8fd6dc, emissive: 0x3aa0b4, emissiveIntensity: 0.2, roughness: 1, flatShading: true })
       : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65, flatShading: true });
     const imS = new THREE.InstancedMesh(stGeo, stMat, items.length);
     const imC = new THREE.InstancedMesh(capGeo, capMat, items.length);

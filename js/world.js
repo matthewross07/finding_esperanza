@@ -13,13 +13,13 @@ export const WY1 = 4200;
 export const WATER_LEVEL = -0.35;
 
 export const REG = [
-  { id: 'thicket', name: 'The Shadowed Thicket', x0: -2700, x1: -300, g: ['#3c4966', '#2d3952'], tree: 'dark', leaf: '#c8b8f8', music: 'dark' },
-  { id: 'meadow', name: 'Sunny Meadow', x0: -300, x1: 1600, g: ['#3c763e', '#2e5f32'], tree: 'round', leaf: '#b8dc72', music: 'acoustic' },
-  { id: 'creek', name: 'Misty Creek', x0: 1600, x1: 3200, g: ['#2c644e', '#214e3d'], tree: 'pine', leaf: '#8ed2b8', music: 'jazz' },
-  { id: 'fern', name: 'Fern Hollow', x0: 3200, x1: 4700, g: ['#255733', '#1c4428'], tree: 'tall', leaf: '#9fd474', music: 'acoustic2' },
-  { id: 'autumn', name: 'Autumn Hills', x0: 4700, x1: 6200, g: ['#9b6324', '#7e4c1b'], tree: 'maple', leaf: '#f09834', music: 'french' },
-  { id: 'path', name: 'The Castle Path', x0: 6200, x1: 7105, g: ['#56743d', '#445e30'], tree: 'round2', leaf: '#d8c46a', music: 'french' },
-  { id: 'court', name: 'Castle Courtyard', x0: 7105, x1: 8700, g: ['#467c40', '#366432'], tree: 'topiary', leaf: '#ffe492', music: 'jazz' },
+  { id: 'thicket', name: 'The Shadowed Thicket', x0: -2700, x1: -300, g: ['#5a6080', '#4c516e'], tree: 'dark', leaf: '#c8b8f8', music: 'dark' },
+  { id: 'meadow', name: 'Sunny Meadow', x0: -300, x1: 1600, g: ['#86cc7e', '#69b878'], tree: 'round', leaf: '#f2f7b0', music: 'acoustic' },
+  { id: 'creek', name: 'Misty Creek', x0: 1600, x1: 3200, g: ['#66c2a2', '#4fab94'], tree: 'pine', leaf: '#c8f4e4', music: 'jazz' },
+  { id: 'fern', name: 'Fern Hollow', x0: 3200, x1: 4700, g: ['#55aa74', '#429466'], tree: 'tall', leaf: '#d2f29a', music: 'acoustic2' },
+  { id: 'autumn', name: 'Autumn Hills', x0: 4700, x1: 6200, g: ['#e8b064', '#d6904e'], tree: 'maple', leaf: '#ff9e58', music: 'french' },
+  { id: 'path', name: 'The Castle Path', x0: 6200, x1: 7105, g: ['#a0c474', '#86b168'], tree: 'round2', leaf: '#f0e08a', music: 'french' },
+  { id: 'court', name: 'Castle Courtyard', x0: 7105, x1: 8700, g: ['#8fd092', '#74bd84'], tree: 'topiary', leaf: '#fff0b0', music: 'jazz' },
 ];
 
 export const regIdx = x => {
