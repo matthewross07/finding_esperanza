@@ -13,7 +13,7 @@ export const WY1 = 4200;
 export const WATER_LEVEL = -0.35;
 
 export const REG = [
-  { id: 'thicket', name: 'The Shadowed Thicket', x0: -2700, x1: -300, g: ['#23293a', '#191e2c'], tree: 'dark', leaf: '#b9a8e0', music: 'dark' },
+  { id: 'thicket', name: 'The Shadowed Thicket', x0: -2700, x1: -300, g: ['#3c4966', '#2d3952'], tree: 'dark', leaf: '#c8b8f8', music: 'dark' },
   { id: 'meadow', name: 'Sunny Meadow', x0: -300, x1: 1600, g: ['#3c763e', '#2e5f32'], tree: 'round', leaf: '#b8dc72', music: 'acoustic' },
   { id: 'creek', name: 'Misty Creek', x0: 1600, x1: 3200, g: ['#2c644e', '#214e3d'], tree: 'pine', leaf: '#8ed2b8', music: 'jazz' },
   { id: 'fern', name: 'Fern Hollow', x0: 3200, x1: 4700, g: ['#255733', '#1c4428'], tree: 'tall', leaf: '#9fd474', music: 'acoustic2' },

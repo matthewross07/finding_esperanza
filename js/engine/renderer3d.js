@@ -6,6 +6,33 @@ export const SCALE = 1 / 36;
 export const to3X = wx => wx * SCALE;
 export const to3Z = wy => (wy - 2100) * SCALE;
 
+function tileHash(ix, iy, seed) {
+  const h = Math.sin(ix * 127.1 + iy * 311.7 + seed * 74.7) * 43758.5453123;
+  return h - Math.floor(h);
+}
+
+function tileNoise2D(u, v, period, seed) {
+  const x = u * period;
+  const y = v * period;
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const x0 = ((ix % period) + period) % period;
+  const x1 = (x0 + 1) % period;
+  const y0 = ((iy % period) + period) % period;
+  const y1 = (y0 + 1) % period;
+  const a = tileHash(x0, y0, seed);
+  const b = tileHash(x1, y0, seed);
+  const c = tileHash(x0, y1, seed);
+  const d = tileHash(x1, y1, seed);
+  const lo = a + (b - a) * sx;
+  const hi = c + (d - c) * sx;
+  return lo + (hi - lo) * sy;
+}
+
 function createProceduralTextures(THREE) {
   const size = 256;
   const bumpCanvas = document.createElement('canvas');
@@ -23,9 +50,11 @@ function createProceduralTextures(THREE) {
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const idx = (y * size + x) * 4;
-      const nLow = noise2D(x * 0.04, y * 0.04, 101);
-      const nMid = noise2D(x * 0.12 + 11.3, y * 0.12 - 7.1, 202);
-      const nHigh = noise2D(x * 0.28 - 3.2, y * 0.28 + 9.7, 303);
+      const u = x / size;
+      const v = y / size;
+      const nLow = tileNoise2D(u, v, 6, 101);
+      const nMid = tileNoise2D(u, v, 14, 202);
+      const nHigh = tileNoise2D(u, v, 28, 303);
       const val = nLow * 0.5 + nMid * 0.32 + nHigh * 0.18;
       const bByte = Math.max(0, Math.min(255, Math.floor(val * 255)));
       bData[idx] = bData[idx + 1] = bData[idx + 2] = bByte;
@@ -50,14 +79,14 @@ function createProceduralTextures(THREE) {
 
 const MOODS = {
   golden: {
-    sunDir: [-32, 16, -16],
-    sunCol: 0xffa858,
-    sunInt: 1.55,
-    hemiSky: 0xf0b27a,
-    hemiGnd: 0x26203a,
-    hemiInt: 0.46,
-    fogCol: 0xc98f6d,
-    fogDens: 0.0052,
+    sunDir: [-26, 23, -14],
+    sunCol: 0xffad60,
+    sunInt: 1.44,
+    hemiSky: 0xf4c290,
+    hemiGnd: 0x38324c,
+    hemiInt: 0.56,
+    fogCol: 0xcf9b78,
+    fogDens: 0.0046,
     skyTop: 0x1e2c56,
     skyHorizon: 0xf09f60,
     sunGlow: 0xffd166,
@@ -66,14 +95,14 @@ const MOODS = {
     waterShallow: 0x268d8c
   },
   amber_morning: {
-    sunDir: [26, 24, 18],
+    sunDir: [22, 29, 15],
     sunCol: 0xffe4b5,
-    sunInt: 1.38,
-    hemiSky: 0x89b8e6,
-    hemiGnd: 0x2a382c,
-    hemiInt: 0.48,
+    sunInt: 1.36,
+    hemiSky: 0x9ac6ee,
+    hemiGnd: 0x354638,
+    hemiInt: 0.58,
     fogCol: 0xaec8dc,
-    fogDens: 0.0046,
+    fogDens: 0.0042,
     skyTop: 0x2456a8,
     skyHorizon: 0xd9ecfa,
     sunGlow: 0xfff5d4,
@@ -82,14 +111,14 @@ const MOODS = {
     waterShallow: 0x2fa2b8
   },
   storybook_dusk: {
-    sunDir: [-28, 19, 14],
+    sunDir: [-24, 24, 13],
     sunCol: 0xffb978,
-    sunInt: 1.45,
-    hemiSky: 0xc8a4d8,
-    hemiGnd: 0x221d33,
-    hemiInt: 0.44,
+    sunInt: 1.4,
+    hemiSky: 0xd0b0e2,
+    hemiGnd: 0x302a46,
+    hemiInt: 0.54,
     fogCol: 0xb08da8,
-    fogDens: 0.0055,
+    fogDens: 0.005,
     skyTop: 0x1d254a,
     skyHorizon: 0xe89c84,
     sunGlow: 0xffc878,
@@ -100,13 +129,13 @@ const MOODS = {
 };
 
 const BIOME_TINTS = {
-  thicket: { fog: 0x1b1732, skyTop: 0x060816, skyHorizon: 0x221c3e, sunInt: 0.65, hemiInt: 0.38, star: 1.0, fogDens: 0.0092 },
-  meadow:  { fog: null, skyTop: null, skyHorizon: null, sunInt: 1.0, hemiInt: 1.0, star: 0, fogDens: 0.0048 },
-  creek:   { fog: 0x98bcc2, skyTop: 0x225178, skyHorizon: 0xbedbe0, sunInt: 0.94, hemiInt: 0.98, star: 0, fogDens: 0.0058 },
-  fern:    { fog: 0x7da482, skyTop: 0x1e4a3d, skyHorizon: 0xa0c2a4, sunInt: 0.88, hemiInt: 0.92, star: 0, fogDens: 0.0056 },
-  autumn:  { fog: 0xd0925a, skyTop: 0x263864, skyHorizon: 0xf0ab68, sunInt: 1.05, hemiInt: 0.94, star: 0.08, fogDens: 0.0054 },
-  path:    { fog: 0xb8be8e, skyTop: 0x244c78, skyHorizon: 0xd8deb4, sunInt: 1.0, hemiInt: 0.98, star: 0, fogDens: 0.005 },
-  court:   { fog: 0xc0d2cc, skyTop: 0x265ca0, skyHorizon: 0xdcece2, sunInt: 1.02, hemiInt: 1.0, star: 0, fogDens: 0.0044 }
+  thicket: { fog: 0x38365e, skyTop: 0x161f44, skyHorizon: 0x4d4a7c, sunCol: 0xc2ccf5, sunInt: 0.9, hemiSky: 0x9aa8e8, hemiGnd: 0x343858, hemiInt: 0.84, star: 0.9, fogDens: 0.0066 },
+  meadow:  { fog: null, skyTop: null, skyHorizon: null, sunInt: 1.0, hemiInt: 1.0, star: 0, fogDens: 0.0045 },
+  creek:   { fog: 0x98bcc2, skyTop: 0x225178, skyHorizon: 0xbedbe0, sunInt: 0.94, hemiInt: 0.98, star: 0, fogDens: 0.0054 },
+  fern:    { fog: 0x7da482, skyTop: 0x1e4a3d, skyHorizon: 0xa0c2a4, sunInt: 0.88, hemiInt: 0.92, star: 0, fogDens: 0.0052 },
+  autumn:  { fog: 0xd0925a, skyTop: 0x263864, skyHorizon: 0xf0ab68, sunInt: 1.04, hemiInt: 0.95, star: 0.08, fogDens: 0.005 },
+  path:    { fog: 0xb8be8e, skyTop: 0x244c78, skyHorizon: 0xd8deb4, sunInt: 1.0, hemiInt: 0.98, star: 0, fogDens: 0.0046 },
+  court:   { fog: 0xc0d2cc, skyTop: 0x265ca0, skyHorizon: 0xdcece2, sunInt: 1.02, hemiInt: 1.0, star: 0, fogDens: 0.0042 }
 };
 
 export function createRenderer3D(canvas) {
@@ -123,16 +152,16 @@ export function createRenderer3D(canvas) {
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 0.94;
+  renderer.toneMappingExposure = 0.98;
 
   const scene = new THREE.Scene();
-  scene.fog = new THREE.FogExp2(0xc98f6d, 0.0052);
+  scene.fog = new THREE.FogExp2(0xcf9b78, 0.0046);
 
   const camera = new THREE.PerspectiveCamera(38, window.innerWidth / window.innerHeight, 0.4, 300);
 
   // Outdoor key directional sun + hemisphere light (disabled during indoor cinematics)
-  const sunLight = new THREE.DirectionalLight(0xffa858, 1.55);
-  sunLight.position.set(-32, 16, -16);
+  const sunLight = new THREE.DirectionalLight(0xffad60, 1.44);
+  sunLight.position.set(-26, 23, -14);
   sunLight.castShadow = true;
   sunLight.shadow.mapSize.width = 2048;
   sunLight.shadow.mapSize.height = 2048;
@@ -147,7 +176,7 @@ export function createRenderer3D(canvas) {
   scene.add(sunLight);
   scene.add(sunLight.target);
 
-  const hemiLight = new THREE.HemisphereLight(0xf0b27a, 0x26203a, 0.46);
+  const hemiLight = new THREE.HemisphereLight(0xf4c290, 0x38324c, 0.56);
   scene.add(hemiLight);
 
   // Pooled 4 dynamic warm PointLights for nearest campfires & lit lanterns
@@ -164,7 +193,7 @@ export function createRenderer3D(canvas) {
     uTopColor: { value: new THREE.Color(0x1e2c56) },
     uHorizonColor: { value: new THREE.Color(0xf09f60) },
     uSunGlowColor: { value: new THREE.Color(0xffd166) },
-    uSunDir: { value: new THREE.Vector3(-32, 16, -16).normalize() },
+    uSunDir: { value: new THREE.Vector3(-26, 23, -14).normalize() },
     uStarIntensity: { value: 0.14 },
     uTime: { value: 0 }
   };
@@ -254,15 +283,15 @@ export function createRenderer3D(canvas) {
   };
 
   const atm = {
-    fogCol: new THREE.Color(0xc98f6d),
-    fogDens: 0.0052,
+    fogCol: new THREE.Color(0xcf9b78),
+    fogDens: 0.0046,
     skyTop: new THREE.Color(0x1e2c56),
     skyHorizon: new THREE.Color(0xf09f60),
-    sunCol: new THREE.Color(0xffa858),
-    sunInt: 1.55,
-    hemiSky: new THREE.Color(0xf0b27a),
-    hemiGnd: new THREE.Color(0x26203a),
-    hemiInt: 0.46,
+    sunCol: new THREE.Color(0xffad60),
+    sunInt: 1.44,
+    hemiSky: new THREE.Color(0xf4c290),
+    hemiGnd: new THREE.Color(0x38324c),
+    hemiInt: 0.56,
     starInt: 0.14
   };
 
@@ -693,29 +722,29 @@ export function createRenderer3D(canvas) {
     atm.fogCol.lerp(tFog, 1 - Math.exp(-dt * 2.2));
     scene.fog.color.copy(atm.fogCol);
 
-    const targetDens = (bt.fogDens ?? m.fogDens) + darkAmt * 0.008;
+    const targetDens = (bt.fogDens ?? m.fogDens) + darkAmt * 0.0055;
     atm.fogDens += (targetDens - atm.fogDens) * (1 - Math.exp(-dt * 2.2));
     scene.fog.density = atm.fogDens;
 
     tmpCol.setHex(bt.skyTop ?? m.skyTop);
-    if (darkAmt > 0.01) tmpCol.lerp(new THREE.Color(0x070412), darkAmt * 0.8);
+    if (darkAmt > 0.01) tmpCol.lerp(new THREE.Color(0x070412), darkAmt * 0.72);
     atm.skyTop.lerp(tmpCol, 1 - Math.exp(-dt * 2.2));
 
     tmpCol.setHex(bt.skyHorizon ?? m.skyHorizon);
-    if (darkAmt > 0.01) tmpCol.lerp(new THREE.Color(0x261640), darkAmt * 0.75);
+    if (darkAmt > 0.01) tmpCol.lerp(new THREE.Color(0x261640), darkAmt * 0.68);
     atm.skyHorizon.lerp(tmpCol, 1 - Math.exp(-dt * 2.2));
 
-    atm.sunCol.lerp(tmpCol.setHex(m.sunCol), 1 - Math.exp(-dt * 2.2));
+    atm.sunCol.lerp(tmpCol.setHex(bt.sunCol ?? m.sunCol), 1 - Math.exp(-dt * 2.2));
     sunLight.color.copy(atm.sunCol);
-    const targetSunInt = m.sunInt * (bt.sunInt ?? 1) * (1 - darkAmt * 0.45);
+    const targetSunInt = m.sunInt * (bt.sunInt ?? 1) * (1 - darkAmt * 0.28);
     atm.sunInt += (targetSunInt - atm.sunInt) * (1 - Math.exp(-dt * 2.2));
     sunLight.intensity = atm.sunInt;
 
-    atm.hemiSky.lerp(tmpCol.setHex(m.hemiSky), 1 - Math.exp(-dt * 2.2));
-    atm.hemiGnd.lerp(tmpCol.setHex(m.hemiGnd), 1 - Math.exp(-dt * 2.2));
+    atm.hemiSky.lerp(tmpCol.setHex(bt.hemiSky ?? m.hemiSky), 1 - Math.exp(-dt * 2.2));
+    atm.hemiGnd.lerp(tmpCol.setHex(bt.hemiGnd ?? m.hemiGnd), 1 - Math.exp(-dt * 2.2));
     hemiLight.color.copy(atm.hemiSky);
     hemiLight.groundColor.copy(atm.hemiGnd);
-    const targetHemiInt = m.hemiInt * (bt.hemiInt ?? 1) * (1 - darkAmt * 0.35);
+    const targetHemiInt = m.hemiInt * (bt.hemiInt ?? 1) * (1 - darkAmt * 0.20);
     atm.hemiInt += (targetHemiInt - atm.hemiInt) * (1 - Math.exp(-dt * 2.2));
     hemiLight.intensity = atm.hemiInt;
 

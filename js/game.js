@@ -560,7 +560,7 @@ function hitEnemy(e, d, ax, ay, kb) {
 }
 function hitBoss(d, fromFriend) {
   if (!B || B.beaten) return;
-  if (B === BB && S.trial === 'kid' && !fromFriend) d *= [0.2, 0.5, 0.8, 1][lanternsLit()];
+  if (B === BB && S.trial === 'kid' && !fromFriend) d *= [0.25, 0.55, 0.82, 1][lanternsLit()];
   B.hp -= d;
   B.flash = 0.1;
   floatText(B.x + ran(-40, 40), B.y, B.kind === 'king' ? 140 : 190, Math.round(d), fromFriend ? '#9affc8' : '#ffe27a');
@@ -879,14 +879,14 @@ function makeBoss(kind) {
     return {
       kind, name: 'King Blorpus the Thirtieth', lvl: 30,
       x: Wd.KING.x + 40, y: Wd.KING.y, home: { x: Wd.KING.x + 40, y: Wd.KING.y },
-      r: 70, max: 900, hp: 900, active: false, beaten: false, phase: 1,
+      r: 70, max: 540, hp: 540, active: false, beaten: false, phase: 1,
       cd: 2, wind: 0, pend: null, flash: 0, t: 0, ht: 14, hop: 0, stun: 0, lastPat: null
     };
   }
   return {
     kind, name: 'Brambleroot, Guardian of the Gate', lvl: 99,
     x: Wd.ARENA.cx + 120, y: Wd.ARENA.cy, home: { x: Wd.ARENA.cx + 120, y: Wd.ARENA.cy },
-    r: 85, max: 1700, hp: 1700, active: false, beaten: false, phase: 1,
+    r: 85, max: 960, hp: 960, active: false, beaten: false, phase: 1,
     cd: 2, wind: 0, pend: null, flash: 0, t: 0, ht: 13, stun: 0, lastPat: null
   };
 }
@@ -968,9 +968,11 @@ function askHelp() {
   S.askPrompt = false;
   S.helpAsked = true;
   S.momHelped = true;
+  tele = [];
+  eShots = [];
   endTrial();
   SFX.heal();
-  if (B) B.stun = 99;
+  if (B) { B.stun = 99; B.wind = 0; B.pend = null; }
   save();
   say(T.KING_HELP, () => { if (B) B.stun = 0; });
 }
@@ -1043,6 +1045,7 @@ function bossTriggers() {
 function updBoss(dt) {
   if (!B || !B.active || B.beaten) return;
   const L = lead();
+  const em = easy() ? 1.26 : 1.0;
   B.t += dt;
   B.flash = Math.max(0, B.flash - dt);
   B.stun = Math.max(0, (B.stun || 0) - dt);
@@ -1050,10 +1053,14 @@ function updBoss(dt) {
   const ph = B.kind === 'king' ? (hpf < 0.5 ? 2 : 1) : (hpf < 0.33 ? 3 : hpf < 0.66 ? 2 : 1);
   if (ph !== B.phase) {
     B.phase = ph;
+    tele = [];
+    eShots = [];
+    B.wind = 0;
+    B.pend = null;
     SFX.roar();
     r3d.state.shake = 14;
     toast(B.kind === 'king' ? 'King Blorpus is wobbling with rage!' : ph === 2 ? 'Brambleroot is getting grumpy!' : 'Brambleroot is giving it everything!');
-    B.cd = 1.2;
+    B.cd = 1.45 * em;
   }
   B.ht -= dt;
   if (B.ht <= 0) {
@@ -1065,17 +1072,21 @@ function updBoss(dt) {
   if (B.kind === 'king') {
     if (S.trial === 'mom') {
       B.choreT -= dt;
-      if (B.choreT <= 0) {
-        B.choreT = (S.askPrompt ? 1.6 : 3.2) * (easy() ? 1.5 : 1);
-        if (enemies.filter(e => e.minion && !e.dead).length < (easy() ? 3 : 5)) {
+      if (B.choreT <= 0 && !S.askPrompt) {
+        B.choreT = 5.2 * em;
+        if (enemies.filter(e => e.minion && !e.dead).length < (easy() ? 2 : 3)) {
           const e = mkEnemy({ x: B.x + ran(-120, 120), y: B.y + ran(-120, 120), type: 'slime', tier: 1, minion: true, worry: 'weight' });
-          e.max = e.hp = 24;
+          e.max = e.hp = 22;
           enemies.push(e);
           burstW(e.x, e.y, 10, '#ffe4b8', 8, 120);
         }
       }
-      if (!S.askPrompt && B.hp < B.max * (easy() ? 0.8 : 0.65)) {
+      if (!S.askPrompt && B.hp < B.max * (easy() ? 0.78 : 0.72)) {
         S.askPrompt = true;
+        tele = [];
+        eShots = [];
+        B.wind = 0;
+        B.pend = null;
         B.stun = 99;
         say(T.KING_ASK(isTouch), () => { if (B) B.stun = 0; });
       }
@@ -1089,40 +1100,51 @@ function updBoss(dt) {
         B.hop = 0;
         r3d.state.shake = 14;
         SFX.boom();
-        part({ wx: B.x, wy: B.y, h: 0.1, life: 0.5, max: 0.5, s: 140, col: '#9ae06a', k: 'r' });
-        if (dist(L.x, L.y, B.x, B.y) < 140) hurt(B.x, B.y);
-        const n = 6 + B.phase * 2;
+        part({ wx: B.x, wy: B.y, h: 0.1, life: 0.5, max: 0.5, s: 125, col: '#9ae06a', k: 'r' });
+        if (dist(L.x, L.y, B.x, B.y) < 125) hurt(B.x, B.y);
+        const n = 6 + (B.phase - 1) * 2;
         const off = ran(0, TAU);
+        const spd = easy() ? 185 : 215;
         for (let i = 0; i < n; i++) {
           const a = off + (i / n) * TAU;
-          eShots.push({ x: B.x, y: B.y, vx: Math.cos(a) * 230, vy: Math.sin(a) * 230, life: 2.2, r: 14, sp: 0, kind: 'goo' });
+          eShots.push({ x: B.x, y: B.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, life: 2.2, r: 14, sp: 0, kind: 'goo' });
         }
       }
       return;
     }
+    if (B.wind > 0) {
+      B.wind -= dt;
+      if (B.wind <= 0 && B.pend === 'jump') {
+        B.pend = null;
+        B.hop = 0.001;
+      }
+      return;
+    }
     const dx = L.x - B.x, dy = L.y - B.y, d = Math.hypot(dx, dy) || 1;
-    if (d > 120) { B.x += (dx / d) * 50 * dt; B.y += (dy / d) * 50 * dt; }
-    if (d < B.r + 10) hurt(B.x, B.y);
+    if (d > 125) { B.x += (dx / d) * 42 * dt; B.y += (dy / d) * 42 * dt; }
+    if (d < B.r + 8) hurt(B.x, B.y);
     B.cd -= dt;
     if (B.cd <= 0) {
-      const a = pickBossMove(B, B.phase === 1 ? [['jump', 3], ['spawn', 1]] : [['jump', 2], ['spawn', 1]]);
+      const opts = B.phase === 1 ? [['jump', 4], ['spawn', 1]] : [['jump', 3], ['spawn', 1]];
+      const a = pickBossMove(B, opts);
       if (a === 'jump') {
-        const tx = clamp(L.x + ran(-50, 50), Wd.KING.x - 380, Wd.BRIDGE.x - 180);
-        const ty = clamp(L.y + ran(-50, 50), Wd.KING.y - 380, Wd.KING.y + 380);
+        const tx = clamp(L.x + ran(-45, 45), Wd.KING.x - 360, Wd.BRIDGE.x - 185);
+        const ty = clamp(L.y + ran(-45, 45), Wd.KING.y - 360, Wd.KING.y + 360);
         B.hx0 = B.x; B.hy0 = B.y; B.hx1 = tx; B.hy1 = ty;
-        B.hopT = B.phase === 2 ? 0.85 : 1.05;
-        B.hop = 0.001;
-        tele.push({ type: 'circle', x: tx, y: ty, r: 140, t: 0, max: B.hopT, silent: true });
-        B.cd = (B.phase === 2 ? 1.5 : 2.1) + ran(-0.2, 0.25);
+        B.wind = 0.45 * em;
+        B.pend = 'jump';
+        B.hopT = (B.phase === 2 ? 0.78 : 0.92) * em;
+        tele.push({ type: 'circle', x: tx, y: ty, r: 125, t: 0, max: B.wind + B.hopT, silent: true });
+        B.cd = (B.phase === 2 ? 1.75 : 2.15) * em + ran(-0.15, 0.2);
       } else {
         const alive = enemies.filter(e => e.minion && !e.dead).length;
-        for (let i = 0; i < Math.min(2, 6 - alive); i++) {
+        for (let i = 0; i < Math.min(2, 3 - alive); i++) {
           const e = mkEnemy({ x: B.x + ran(-90, 90), y: B.y + ran(-90, 90), type: 'slime', tier: 1, minion: true, worry: 'weight' });
-          e.max = e.hp = 28;
+          e.max = e.hp = 24;
           enemies.push(e);
           burstW(e.x, e.y, 10, '#9ae06a', 10, 140);
         }
-        B.cd = 1.6;
+        B.cd = 1.9 * em;
       }
     }
     return;
@@ -1131,23 +1153,25 @@ function updBoss(dt) {
   // Brambleroot
   const dx = L.x - B.x, dy = L.y - B.y, d = Math.hypot(dx, dy) || 1;
   if (B.wind <= 0 && d > 170) {
-    const sp = 30 + B.phase * 12;
+    const sp = (28 + B.phase * 10) * (easy() ? 0.85 : 1);
     B.x += (dx / d) * sp * dt;
     B.y += (dy / d) * sp * dt;
   }
   B.x = clamp(B.x, Wd.ARENA.x0 + 90, Wd.ARENA.x1 - 60);
   B.y = clamp(B.y, Wd.ARENA.y0 + 60, Wd.ARENA.y1 - 60);
-  if (d < B.r * fearScale() + 12) hurt(B.x, B.y);
+  if (d < B.r * fearScale() + 10) hurt(B.x, B.y);
   if (B.wind > 0) {
     B.wind -= dt;
-    if (B.wind <= 0 && B.pend === 'acorns') {
-      B.pend = null;
-      const n = 8 + B.phase * 2, off = ran(0, TAU), sp = 190 + B.phase * 35;
-      for (let i = 0; i < n; i++) {
-        const a = off + (i * TAU) / n;
-        eShots.push({ x: B.x + Math.cos(a) * 60, y: B.y + Math.sin(a) * 60, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 3.4, r: 14, sp: ran(0, TAU), kind: 'acorn' });
+    if (B.wind <= 0) {
+      if (B.pend === 'acorns') {
+        const n = 6 + B.phase * 2, off = ran(0, TAU), sp = (175 + B.phase * 22) * (easy() ? 0.85 : 1);
+        for (let i = 0; i < n; i++) {
+          const a = off + (i * TAU) / n;
+          eShots.push({ x: B.x + Math.cos(a) * 60, y: B.y + Math.sin(a) * 60, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 3.4, r: 14, sp: ran(0, TAU), kind: 'acorn' });
+        }
+        SFX.swing();
       }
-      SFX.swing();
+      B.pend = null;
     }
   }
   B.cd -= dt;
@@ -1159,21 +1183,24 @@ function updBoss(dt) {
         : [['roots', 2], ['slam2', 2], ['acorns', 2]];
     const a = pickBossMove(B, opts);
     if (a === 'slam' || a === 'slam2') {
+      const slamDur = (1.12 - B.phase * 0.08) * em;
       for (let i = 0; i < (a === 'slam2' ? 2 : 1); i++) {
-        tele.push({ type: 'circle', x: L.x + (i ? ran(-150, 150) : 0), y: L.y + (i ? ran(-150, 150) : 0), r: 125, t: 0, max: 1.1 - B.phase * 0.08 });
+        tele.push({ type: 'circle', x: L.x + (i ? ran(-150, 150) : 0), y: L.y + (i ? ran(-150, 150) : 0), r: 120, t: 0, max: slamDur });
       }
-      B.wind = 0.5;
+      B.wind = slamDur;
       B.pend = null;
     } else if (a === 'acorns') {
-      B.wind = 0.75;
+      B.wind = 0.85 * em;
       B.pend = 'acorns';
+      part({ wx: B.x, wy: B.y, h: 0.15, life: B.wind, max: B.wind, s: 135, col: '#ffe27a', k: 'r' });
     } else {
+      const rootDur = 1.15 * em;
       const a0 = Math.atan2(L.y - B.y, L.x - B.x);
-      for (const o of [-0.4, 0, 0.4]) tele.push({ type: 'line', x: B.x, y: B.y, a: a0 + o, len: 650, w: 46, t: 0, max: 1.05 });
-      B.wind = 0.6;
+      for (const o of [-0.4, 0, 0.4]) tele.push({ type: 'line', x: B.x, y: B.y, a: a0 + o, len: 650, w: 46, t: 0, max: rootDur });
+      B.wind = rootDur;
       B.pend = null;
     }
-    B.cd = [0, 2.3, 1.95, 1.55][B.phase] + ran(-0.2, 0.2);
+    B.cd = [0, 2.2, 1.85, 1.55][B.phase] * em + ran(-0.15, 0.2);
   }
 }
 
@@ -1212,6 +1239,14 @@ function storyTriggers(dt) {
     for (const l of Wd.LANTERNS) {
       if (!l.lit && dist(L.x, L.y, l.x, l.y) < 75) {
         l.lit = true;
+        tele = [];
+        eShots = [];
+        if (B === BB) {
+          B.stun = 1.6;
+          B.wind = 0;
+          B.pend = null;
+          part({ wx: B.x, wy: B.y, h: 0.2, life: 0.7, max: 0.7, s: 180, col: '#ffe27a', k: 'r' });
+        }
         r3d.state.shake = 6;
         SFX.fire();
         burstW(l.x, l.y, 50, '#ffd27a', 20, 200, 'st');
@@ -1574,6 +1609,7 @@ function syncSnd() {
   $('sndX').setAttribute('display', audio.muted ? 'inline' : 'none');
   $('bSnd').textContent = 'Sound: ' + (audio.muted ? 'off' : 'on');
 }
+syncSnd();
 
 // Touch controls
 {
@@ -1814,7 +1850,7 @@ function update(dt) {
     if (S.ztitle.t > 3.2) S.ztitle = null;
   }
 
-  updBoss(easy() ? dt * 0.75 : dt);
+  updBoss(dt);
 
   for (const t of tele) {
     t.t += dt;
@@ -1840,7 +1876,19 @@ function update(dt) {
   tele = tele.filter(t => !t.done);
 
   for (const s of eShots) {
-    s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt; s.sp += dt * 8;
+    s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
+    if ((s.kind === 'spark' || s.kind === 'homing') && Rcomb.chance(dt * 34)) {
+      part({
+        wx: s.x + ran(-5, 5),
+        wy: s.y + ran(-5, 5),
+        h: 0.72,
+        life: 0.34,
+        max: 0.34,
+        s: s.small ? 2.2 : 3.2,
+        col: S.up.rainbow ? rainbow() : s.kind === 'homing' ? '#ff9ee2' : '#ffe896',
+        k: 'st'
+      });
+    } s.sp += dt * 8;
     for (const h of heroes) {
       if (s.life > 0 && !h.down && !h.trap && dist(s.x, s.y, h.x, h.y) < s.r + 16) {
         hurtHero(h, s.x, s.y); s.life = 0;
@@ -1933,6 +1981,18 @@ function update(dt) {
       s.vx = Math.cos(a) * ns; s.vy = Math.sin(a) * ns;
     }
     s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
+    if ((s.kind === 'spark' || s.kind === 'homing') && Rcomb.chance(dt * 34)) {
+      part({
+        wx: s.x + ran(-5, 5),
+        wy: s.y + ran(-5, 5),
+        h: 0.72,
+        life: 0.34,
+        max: 0.34,
+        s: s.small ? 2.2 : 3.2,
+        col: S.up.rainbow ? rainbow() : s.kind === 'homing' ? '#ff9ee2' : '#ffe896',
+        k: 'st'
+      });
+    }
     for (const e of enemies) {
       if (e.dead || s.hit.has(e)) continue;
       if (dist(s.x, s.y, e.x, e.y) < s.r + 18) {

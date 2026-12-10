@@ -330,45 +330,83 @@ export function createCinematics3D(r3d) {
     curScene = 'kitchen';
   }
 
+  function createYardGrassTexture() {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 128;
+    const c = cv.getContext('2d');
+    c.fillStyle = '#3f783d';
+    c.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 90; i++) {
+      c.fillStyle = i % 2 ? 'rgba(85,150,70,0.22)' : 'rgba(38,76,36,0.2)';
+      c.beginPath(); c.arc((i * 37) % 128, (i * 73) % 128, 8 + (i % 6), 0, Math.PI * 2); c.fill();
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(4, 3);
+    return tex;
+  }
+
   function buildYard() {
     clearPrologue();
     const g = new THREE.Group();
-    const mat = (col, o = {}) => new THREE.MeshStandardMaterial({ color: col, roughness: 0.88, flatShading: !o.smooth });
+    const mat = (col, o = {}) => new THREE.MeshStandardMaterial({ color: col, roughness: o.r ?? 0.88, flatShading: !o.smooth, map: o.map ?? null });
     const sh = m => { m.castShadow = true; m.receiveShadow = true; return m; };
 
-    const lawn = new THREE.Mesh(new THREE.BoxGeometry(22, 0.4, 16), mat(0x3f783d));
+    const lawn = new THREE.Mesh(new THREE.BoxGeometry(28, 0.4, 18), mat(0xffffff, { map: createYardGrassTexture(), smooth: true }));
     lawn.position.y = -0.2;
     lawn.receiveShadow = true;
     g.add(lawn);
 
-    for (let i = -9; i <= 9; i++) {
-      const p = sh(new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.8, 0.14), mat(0xc9a877)));
+    for (let i = -11; i <= 11; i++) {
+      const p = sh(new THREE.Mesh(new THREE.BoxGeometry(0.45, 1.85, 0.14), mat(0xc9a877)));
       p.position.set(i * 0.9, 0.9, -4.6);
       g.add(p);
     }
 
-    const house = sh(new THREE.Mesh(new THREE.BoxGeometry(4.5, 4.5, 6), mat(0xe2cfa8)));
-    house.position.set(-7.5, 2.25, -1.5);
-    const trunk = sh(new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.36, 2.4, 8), mat(0x5a3b22)));
-    trunk.position.set(-3.2, 1.2, -2.6);
-    const crown = sh(new THREE.Mesh(new THREE.IcosahedronGeometry(1.45, 1), mat(0x3a6e34)));
-    crown.position.set(-3.2, 3.0, -2.6);
-    g.add(house, trunk, crown);
+    // House exterior + slanted roof + back door
+    const house = sh(new THREE.Mesh(new THREE.BoxGeometry(5.2, 4.6, 6.2), mat(0xe8d7b9, { smooth: true })));
+    house.position.set(-7.6, 2.3, -1.5);
+    const roof = sh(new THREE.Mesh(new THREE.ConeGeometry(4.4, 2.1, 4), mat(0x7c4836)));
+    roof.rotation.y = Math.PI / 4;
+    roof.position.set(-7.6, 5.65, -1.5);
+    const backDoor = sh(new THREE.Mesh(new THREE.BoxGeometry(0.15, 2.5, 1.3), mat(0x7d502e)));
+    backDoor.position.set(-4.98, 1.25, -0.8);
 
+    // Multi-cluster sunlit storybook backyard tree
+    const trunk = sh(new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.34, 2.2, 8), mat(0x5a3b22)));
+    trunk.position.set(-3.2, 1.1, -2.6);
+    g.add(house, roof, backDoor, trunk);
+    for (const [cx, cy, cz, cr, col] of [
+      [-3.2, 2.8, -2.6, 1.05, 0x386e37], [-3.8, 2.6, -2.3, 0.82, 0x2a562b], [-2.5, 2.7, -2.8, 0.82, 0x4b8744],
+      [-3.0, 3.4, -2.4, 0.78, 0x56964e], [-3.4, 3.3, -3.0, 0.74, 0x4b8744]
+    ]) {
+      const puff = sh(new THREE.Mesh(new THREE.IcosahedronGeometry(cr, 1), mat(col)));
+      puff.position.set(cx, cy, cz);
+      g.add(puff);
+    }
+
+    // Back-fence hedge with bright wildflowers and shimmering magic portal gap
     for (let i = 0; i < 8; i++) {
       if (i === 4) continue;
-      const bush = sh(new THREE.Mesh(new THREE.IcosahedronGeometry(1.1, 1), mat(i % 2 ? 0x2a5624 : 0x35682e)));
-      bush.position.set(0.5 + i * 1.15, 1.0, -2.8);
-      g.add(bush);
+      for (const [ox, oy, oz, r, col] of [[0, 0.9, 0, 1.05, i % 2 ? 0x2c5c26 : 0x3a7033], [0.45, 0.65, 0.25, 0.72, 0x467e3d]]) {
+        const bush = sh(new THREE.Mesh(new THREE.IcosahedronGeometry(r, 1), mat(col)));
+        bush.position.set(0.5 + i * 1.15 + ox, oy, -2.8 + oz);
+        g.add(bush);
+      }
+    }
+    for (const [fx, fz, fc] of [[-1.6, 0.8, 0xf29cb8], [-0.4, 1.8, 0xf7d85c], [2.2, 0.2, 0xfaf5eb], [3.5, 1.4, 0xb89ee6]]) {
+      const fl = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.06, 0.12, 5), mat(fc));
+      fl.position.set(fx, 0.14, fz);
+      g.add(fl);
     }
     const gapGlow = new THREE.Mesh(
-      new THREE.TorusGeometry(0.75, 0.16, 10, 22),
-      new THREE.MeshBasicMaterial({ color: 0xd0b0ff })
+      new THREE.TorusGeometry(0.82, 0.16, 10, 24),
+      new THREE.MeshBasicMaterial({ color: 0xc9a0ff })
     );
     gapGlow.position.set(5.1, 1.0, -2.8);
     const gapCore = new THREE.Mesh(
-      new THREE.CircleGeometry(0.7, 18),
-      new THREE.MeshBasicMaterial({ color: 0xfff6d0, transparent: true, opacity: 0.85, side: THREE.DoubleSide })
+      new THREE.CircleGeometry(0.76, 20),
+      new THREE.MeshBasicMaterial({ color: 0xfff8dc, transparent: true, opacity: 0.9, side: THREE.DoubleSide })
     );
     gapCore.position.set(5.1, 1.0, -2.75);
     g.add(gapGlow, gapCore);

@@ -7,7 +7,7 @@ const TREE_PALETTES = {
   maple:   [0xa8431c, 0xc96a22, 0xe4962c],
   pine:    [0x163d2b, 0x1e4f37, 0x296545, 0x377d55],
   tall:    [0x1e4726, 0x2a5d30, 0x3c763e],
-  dark:    [0x1e1d2d, 0x2c2940, 0x3d3856],
+  dark:    [0x323958, 0x444c72, 0x59628e],
   topiary: [0x2a5627, 0x3b7034, 0x518b44]
 };
 
@@ -36,6 +36,25 @@ function createPawTexture(THREE) {
   }
   const tex = new THREE.CanvasTexture(cv);
   return tex;
+}
+
+function createFernRosetteGeometry(THREE) {
+  const positions = [];
+  const fronds = 5;
+  for (let i = 0; i < fronds; i++) {
+    const a = (i / fronds) * Math.PI * 2 + 0.2;
+    const ca = Math.cos(a), sa = Math.sin(a);
+    const px = -sa * 0.085, pz = ca * 0.085;
+    const tx = ca * 0.42, tz = sa * 0.42;
+    const mx = ca * 0.22, mz = sa * 0.22;
+    // Two triangles per arched frond
+    positions.push(0, 0.03, 0,  mx + px, 0.24, mz + pz,  tx, 0.14, tz);
+    positions.push(0, 0.03, 0,  tx, 0.14, tz,  mx - px, 0.24, mz - pz);
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.computeVertexNormals();
+  return geo;
 }
 
 function perturbRockGeometry(geo) {
@@ -153,10 +172,11 @@ export function buildWorldProps3D(r3d, W) {
       imB.setMatrixAt(i, dummy.matrix);
 
       const pal = TREE_PALETTES[t.type] || TREE_PALETTES.round;
-      const shade = 0.88 + (t.v % 4) * 0.05;
+      const baseShade = 0.88 + (t.v % 4) * 0.05;
       puffs.forEach((im, pi) => {
         im.setMatrixAt(i, dummy.matrix);
-        im.setColorAt(i, col.setHex(pal[(t.v + pi) % pal.length]).multiplyScalar(shade));
+        const litBoost = pi >= 3 ? 1.12 : 0.92;
+        im.setColorAt(i, col.setHex(pal[(t.v + pi) % pal.length]).multiplyScalar(baseShade * litBoost));
       });
     });
 
@@ -189,9 +209,9 @@ export function buildWorldProps3D(r3d, W) {
       dummy.scale.setScalar(t.s * 1.15);
       dummy.updateMatrix();
       [imT, im1, im2, im3].forEach(im => im.setMatrixAt(i, dummy.matrix));
-      im1.setColorAt(i, col.setHex(pal[t.v % pal.length]));
+      im1.setColorAt(i, col.setHex(pal[t.v % pal.length]).multiplyScalar(1.08));
       im2.setColorAt(i, col.setHex(pal[(t.v + 1) % pal.length]));
-      im3.setColorAt(i, col.setHex(pal[(t.v + 2) % pal.length]));
+      im3.setColorAt(i, col.setHex(pal[(t.v + 2) % pal.length]).multiplyScalar(0.92));
     });
     [imT, im1, im2, im3].forEach(im => {
       im.frustumCulled = false;
@@ -341,25 +361,27 @@ export function buildWorldProps3D(r3d, W) {
     });
   }
 
-  // Domed Toadstools
-  const allShrooms = [...buckets.shroom, ...buckets.shroomP];
-  if (allShrooms.length) {
+  // Domed Toadstools & Bioluminescent Spooky Forest Mushrooms
+  const addShroomBatch = (items, isPurple) => {
+    if (!items.length) return;
     const stGeo = new THREE.CylinderGeometry(0.055, 0.08, 0.2, 6);
     stGeo.translate(0, 0.1, 0);
     const capGeo = new THREE.SphereGeometry(0.2, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.52);
     capGeo.translate(0, 0.18, 0);
-    const stMat = new THREE.MeshStandardMaterial({ color: 0xf3ead8, roughness: 0.85 });
-    const capMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65, flatShading: true });
-    const imS = new THREE.InstancedMesh(stGeo, stMat, allShrooms.length);
-    const imC = new THREE.InstancedMesh(capGeo, capMat, allShrooms.length);
-    allShrooms.forEach((o, i) => {
+    const stMat = new THREE.MeshStandardMaterial({ color: isPurple ? 0xd9cef0 : 0xf3ead8, roughness: 0.85 });
+    const capMat = isPurple
+      ? new THREE.MeshStandardMaterial({ color: 0xc298ff, emissive: 0x7b4ce0, emissiveIntensity: 0.55, roughness: 0.45, flatShading: true })
+      : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.65, flatShading: true });
+    const imS = new THREE.InstancedMesh(stGeo, stMat, items.length);
+    const imC = new THREE.InstancedMesh(capGeo, capMat, items.length);
+    items.forEach((o, i) => {
       dummy.position.set(to3X(o.x), hAt(o.x, o.y), to3Z(o.y));
       dummy.rotation.set(0, o.rot, 0);
-      dummy.scale.setScalar(o.s * 1.1);
+      dummy.scale.setScalar(o.s * 1.15);
       dummy.updateMatrix();
       imS.setMatrixAt(i, dummy.matrix);
       imC.setMatrixAt(i, dummy.matrix);
-      imC.setColorAt(i, col.setHex(o.k === 'shroomP' ? 0xb48cff : (o.c < 0.5 ? 0xe0574a : 0xf0a04a)));
+      if (!isPurple) imC.setColorAt(i, col.setHex(o.c < 0.5 ? 0xe0574a : 0xf0a04a));
     });
     [imS, imC].forEach(im => {
       im.frustumCulled = false;
@@ -367,18 +389,18 @@ export function buildWorldProps3D(r3d, W) {
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
       worldGroup.add(im);
     });
-  }
+  };
+  addShroomBatch(buckets.shroom, false);
+  addShroomBatch(buckets.shroomP, true);
 
   if (buckets.fern.length) {
-    const fnGeo = new THREE.ConeGeometry(0.32, 0.35, 6);
-    fnGeo.rotateX(Math.PI);
-    fnGeo.translate(0, 0.18, 0);
-    const fnMat = new THREE.MeshStandardMaterial({ color: 0x2f6830, roughness: 0.85, flatShading: true });
+    const fnGeo = createFernRosetteGeometry(THREE);
+    const fnMat = new THREE.MeshStandardMaterial({ color: 0x387836, roughness: 0.82, side: THREE.DoubleSide, flatShading: true });
     const im = new THREE.InstancedMesh(fnGeo, fnMat, buckets.fern.length);
     buckets.fern.forEach((o, i) => {
       dummy.position.set(to3X(o.x), hAt(o.x, o.y), to3Z(o.y));
       dummy.rotation.set(0, o.rot, 0);
-      dummy.scale.set(o.s * 1.1, o.s * 0.9, o.s * 1.1);
+      dummy.scale.set(o.s * 1.15, o.s, o.s * 1.15);
       dummy.updateMatrix();
       im.setMatrixAt(i, dummy.matrix);
     });
@@ -388,20 +410,27 @@ export function buildWorldProps3D(r3d, W) {
   }
 
   if (buckets.reed.length) {
-    const rdGeo = new THREE.CylinderGeometry(0.025, 0.04, 0.58, 5);
-    rdGeo.translate(0, 0.28, 0);
+    const rdGeo = new THREE.CylinderGeometry(0.024, 0.04, 0.62, 5);
+    rdGeo.translate(0, 0.3, 0);
+    const hdGeo = new THREE.CylinderGeometry(0.052, 0.048, 0.22, 6);
+    hdGeo.translate(0, 0.56, 0);
     const rdMat = new THREE.MeshStandardMaterial({ color: 0x4f7d3a, roughness: 0.85 });
+    const hdMat = new THREE.MeshStandardMaterial({ color: 0x5c361d, roughness: 0.92, flatShading: true });
     const im = new THREE.InstancedMesh(rdGeo, rdMat, buckets.reed.length);
+    const imH = new THREE.InstancedMesh(hdGeo, hdMat, buckets.reed.length);
     buckets.reed.forEach((o, i) => {
       dummy.position.set(to3X(o.x), hAt(o.x, o.y) - 0.05, to3Z(o.y));
       dummy.rotation.set(0.1, o.rot, 0.08);
       dummy.scale.setScalar(o.s);
       dummy.updateMatrix();
       im.setMatrixAt(i, dummy.matrix);
+      imH.setMatrixAt(i, dummy.matrix);
     });
-    im.frustumCulled = false;
-    im.instanceMatrix.needsUpdate = true;
-    worldGroup.add(im);
+    [im, imH].forEach(m => {
+      m.frustumCulled = false;
+      m.instanceMatrix.needsUpdate = true;
+      worldGroup.add(m);
+    });
   }
 
   if (buckets.leaves.length) {
@@ -694,9 +723,18 @@ export function buildWorldProps3D(r3d, W) {
 
     const door = new THREE.Mesh(new THREE.BoxGeometry(1.1, 1.65, 0.14), dark);
     door.position.set(-0.6, 0.85, 3.45);
+    const winFrame = new THREE.Mesh(new THREE.BoxGeometry(1.25, 1.05, 0.11), dark);
+    winFrame.position.set(1.2, 1.45, 3.41);
     const win = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.85, 0.14), winMat);
     win.position.set(1.2, 1.45, 3.45);
-    cab.add(door, win);
+    for (const bx of [-2.82, 2.82]) {
+      for (const bz of [-3.42, 3.42]) {
+        const beam = new THREE.Mesh(new THREE.BoxGeometry(0.24, 2.55, 0.24), dark);
+        beam.position.set(bx, 1.27, bz);
+        cab.add(beam);
+      }
+    }
+    cab.add(door, winFrame, win);
 
     worldGroup.add(cab);
 
@@ -823,7 +861,12 @@ export function buildWorldProps3D(r3d, W) {
     pool.position.y = 0.31;
     const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.4, 1.8, 10), st);
     spire.position.y = 1.0;
-    fg.add(basin, pool, spire);
+    const spout = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.1, 0.24, 0.85, 8),
+      new THREE.MeshStandardMaterial({ color: 0xa2eeff, emissive: 0x3b9ac8, emissiveIntensity: 0.4, transparent: true, opacity: 0.78 })
+    );
+    spout.position.y = 2.15;
+    fg.add(basin, pool, spire, spout);
     worldGroup.add(fg);
   }
 
@@ -844,19 +887,21 @@ export function buildWorldProps3D(r3d, W) {
     const dg = new THREE.Group();
     const dy = hAt(W.DOOR.x, W.DOOR.y);
     dg.position.set(to3X(W.DOOR.x), dy, to3Z(W.DOOR.y));
-    const st = new THREE.MeshStandardMaterial({ color: 0x4a4a58, roughness: 0.94, flatShading: true });
+    const st = new THREE.MeshStandardMaterial({ color: 0x5c6074, roughness: 0.9, flatShading: true });
     const arch = new THREE.Mesh(new THREE.BoxGeometry(1.6, 5.2, 5.4), st);
     arch.position.y = 2.6;
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.55, 6.0), st);
+    cap.position.y = 5.35;
     const portal = new THREE.Mesh(
       new THREE.BoxGeometry(1.7, 3.6, 2.8),
-      new THREE.MeshStandardMaterial({ color: 0x221c34, emissive: 0x4b247a, emissiveIntensity: 0.5 })
+      new THREE.MeshStandardMaterial({ color: 0x2c2246, emissive: 0x6f3cc2, emissiveIntensity: 0.75 })
     );
     portal.position.y = 1.8;
-    dg.add(arch, portal);
+    dg.add(arch, cap, portal);
     for (let i = 0; i < 3; i++) {
       const sock = new THREE.Mesh(
         new THREE.OctahedronGeometry(0.28, 0),
-        new THREE.MeshStandardMaterial({ color: 0x3a3a46, emissive: 0xff4a6a, emissiveIntensity: 0 })
+        new THREE.MeshStandardMaterial({ color: 0x565468, emissive: 0xff4a6a, emissiveIntensity: 0.15 })
       );
       sock.position.set(0.95, 3.8 + (i === 1 ? 0.65 : 0), (i - 1) * 1.4);
       dg.add(sock);
@@ -872,15 +917,19 @@ export function buildWorldProps3D(r3d, W) {
     const iron = new THREE.MeshStandardMaterial({ color: 0x2c2824, roughness: 0.85, flatShading: true });
     const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.12, 1.5, 8), iron);
     post.position.y = 0.75;
-    const bulbMat = new THREE.MeshStandardMaterial({ color: 0x4a4652, emissive: 0xffc85a, emissiveIntensity: 0 });
+    const bulbMat = new THREE.MeshStandardMaterial({ color: 0x6f7c9e, emissive: 0x9cd2ff, emissiveIntensity: 0.45 });
     const bulb = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.46, 0.38), bulbMat);
     bulb.position.y = 1.65;
     const cap = new THREE.Mesh(new THREE.ConeGeometry(0.36, 0.3, 4), iron);
     cap.rotation.y = Math.PI / 4;
     cap.position.y = 2.02;
-    g.add(post, bulb, cap);
+    const guideMat = new THREE.MeshBasicMaterial({ color: 0x9cd2ff, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false });
+    const guide = new THREE.Mesh(new THREE.RingGeometry(0.62, 0.98, 20), guideMat);
+    guide.rotation.x = -Math.PI / 2;
+    guide.position.y = 0.06;
+    g.add(post, bulb, cap, guide);
     worldGroup.add(g);
-    return { l, g, bulbMat, wx: l.x, wy: l.y, y };
+    return { l, g, bulbMat, guideMat, guide, wx: l.x, wy: l.y, y };
   });
 
   function updateWorldProps(t, S, camWx, camWz) {
@@ -977,14 +1026,27 @@ export function buildWorldProps3D(r3d, W) {
       }
     }
     for (const lm of lanternMeshes) {
-      lm.bulbMat.emissiveIntensity = lm.l.lit ? 1.8 : 0.1;
-      lm.bulbMat.color.setHex(lm.l.lit ? 0xffd27a : 0x4a4652);
+      lm.bulbMat.emissiveIntensity = lm.l.lit ? 1.8 : 0.45 + Math.sin(t * 4 + lm.wx) * 0.15;
+      lm.bulbMat.emissive.setHex(lm.l.lit ? 0xffc85a : 0x9cd2ff);
+      lm.bulbMat.color.setHex(lm.l.lit ? 0xffd27a : 0x7689ad);
+      lm.guideMat.color.setHex(lm.l.lit ? 0xffd27a : 0x9cd2ff);
+      lm.guideMat.opacity = lm.l.lit ? 0.52 : 0.28 + Math.sin(t * 4 + lm.wx) * 0.14;
+      const gp = lm.l.lit ? 1.05 : 0.92 + Math.sin(t * 4 + lm.wx) * 0.1;
+      lm.guide.scale.set(gp, gp, 1);
       if (lm.l.lit) {
         const dx = to3X(lm.wx) - camWx, dz = to3Z(lm.wy) - camWz;
         const d2 = dx * dx + dz * dz;
         if (d2 < 36 * 36) {
           lights.push({ d2, x: to3X(lm.wx), y: lm.y + 1.7, z: to3Z(lm.wy), color: 0xffcf70, intensity: 2.6 + Math.sin(t * 7 + lm.wx) * 0.2, distance: 18 });
         }
+      }
+    }
+
+    {
+      const dx = to3X(W.DOOR.x) - camWx, dz = to3Z(W.DOOR.y) - camWz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < 38 * 38) {
+        lights.push({ d2, x: to3X(W.DOOR.x) + 1.5, y: hAt(W.DOOR.x, W.DOOR.y) + 2.4, z: to3Z(W.DOOR.y), color: 0xb48cff, intensity: 2.2, distance: 18 });
       }
     }
 

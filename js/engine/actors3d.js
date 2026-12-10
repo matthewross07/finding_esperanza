@@ -908,10 +908,10 @@ export function createDogRig(THREE) {
     rf.rotation.y = ryRot;
     dogPivot.add(rf);
   }
-  for (const sx of [-0.145, 0.145]) {
-    const britch = sh(new THREE.Mesh(new THREE.SphereGeometry(0.085, 10, 8), creamMat));
-    britch.scale.set(0.75, 1.15, 1.05);
-    britch.position.set(sx, 0.41, -0.26);
+  for (const sx of [-0.095, 0.095]) {
+    const britch = sh(new THREE.Mesh(new THREE.SphereGeometry(0.068, 10, 8), merleMat));
+    britch.scale.set(0.62, 0.95, 0.85);
+    britch.position.set(sx, 0.40, -0.265);
     dogPivot.add(britch);
   }
 
@@ -991,22 +991,23 @@ export function createDogRig(THREE) {
   // Signature Semi-Folded Aussie Triangular Ears (Asymmetric Red & Dark Merle)
   function buildAussieEar(outerMat, side) {
     const pivot = new THREE.Group();
-    pivot.position.set(side * 0.125, 0.135, -0.01);
-    pivot.rotation.set(0.25, side * -0.18, side * 0.32);
+    pivot.position.set(side * 0.115, 0.125, -0.01);
+    pivot.rotation.set(0.18, side * -0.14, side * 0.18);
 
-    const earRoot = sh(new THREE.Mesh(new THREE.BoxGeometry(0.082, 0.075, 0.035), outerMat));
-    earRoot.position.set(side * 0.025, 0.03, 0);
+    const earRoot = sh(new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 6), outerMat));
+    earRoot.scale.set(1.1, 0.72, 0.78);
+    earRoot.position.set(side * 0.018, 0.022, 0);
 
     const flapPivot = new THREE.Group();
-    flapPivot.position.set(side * 0.045, 0.055, 0.01);
-    flapPivot.rotation.set(0.85, 0, side * 0.65);
+    flapPivot.position.set(side * 0.036, 0.035, 0.012);
+    flapPivot.rotation.set(0.55, 0, side * 0.24);
 
-    const flapGeo = new THREE.ConeGeometry(0.068, 0.135, 4);
-    flapGeo.scale(1.15, 1.0, 0.35);
+    const flapGeo = new THREE.ConeGeometry(0.065, 0.13, 4);
+    flapGeo.scale(1.12, 1.0, 0.34);
     flapGeo.translate(0, -0.06, 0);
     const flap = sh(new THREE.Mesh(flapGeo, outerMat));
-    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.048, 0.10, 4), innerEarMat);
-    inner.scale.set(1.0, 1.0, 0.25);
+    const inner = new THREE.Mesh(new THREE.ConeGeometry(0.045, 0.095, 4), innerEarMat);
+    inner.scale.set(1.0, 1.0, 0.24);
     inner.position.set(0, -0.055, 0.012);
     flapPivot.add(flap, inner);
 
@@ -1147,13 +1148,23 @@ export function createEnemyRig(THREE, e) {
   };
 
   if (e.ai === 'slime') {
-    const col = dk ? 0x5a5068 : 0x627e42;
-    const base = sh(new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 10), track(mat(THREE, col))));
+    const col = dk ? 0x7c6aa0 : 0x769a4a;
+    const spotCol = dk ? 0x524274 : 0x4f6d2e;
+    const base = sh(new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 10), track(mat(THREE, col, { rough: 0.52 }))));
     base.scale.set(1.22, 0.78, 1.12);
     base.position.y = 0.32;
-    const belly = sh(new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 8), mat(THREE, 0xa8be7a)));
+    const belly = sh(new THREE.Mesh(new THREE.SphereGeometry(0.34, 12, 8), mat(THREE, dk ? 0xa996ca : 0xc0d984, { rough: 0.6 })));
     belly.position.set(0, 0.24, 0.14);
-    const eyeMat = mat(THREE, dk ? 0xe04a7a : 0xf2c848, { emissive: dk ? 0x701030 : 0x604000, emissiveIntensity: 0.4 });
+    const footMat = track(mat(THREE, spotCol));
+    for (const sx of [-0.36, 0.36]) {
+      const ft = sh(new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 6), footMat));
+      ft.scale.set(1.0, 0.55, 1.35);
+      ft.position.set(sx, 0.08, 0.12);
+      const sp = sh(new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 5), footMat));
+      sp.position.set(sx * 0.65, 0.52, -0.22);
+      body.add(ft, sp);
+    }
+    const eyeMat = mat(THREE, dk ? 0xf270a0 : 0xf4cc48, { emissive: dk ? 0x701030 : 0x604000, emissiveIntensity: 0.4 });
     const pupMat = mat(THREE, 0x111111);
     for (const sx of [-0.15, 0.15]) {
       const bump = sh(new THREE.Mesh(new THREE.SphereGeometry(0.1, 8, 6), track(mat(THREE, col))));
@@ -1166,49 +1177,97 @@ export function createEnemyRig(THREE, e) {
     }
     body.add(base, belly);
   } else if (e.ai === 'crow') {
-    const col = dk ? 0x2a2236 : 0x202430;
+    const col = dk ? 0x4c3c6e : 0x303a52;
     const torso = sh(new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 8), track(mat(THREE, col))));
     torso.scale.set(0.85, 0.8, 1.35);
     const head = sh(new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 8), track(mat(THREE, col))));
     head.position.set(0, 0.14, 0.28);
-    const beak = sh(new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.24, 6), mat(THREE, 0x4a4a55)));
+    const beak = sh(new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.24, 6), mat(THREE, 0x626675)));
     beak.rotation.x = Math.PI / 2;
     beak.position.set(0, 0.12, 0.48);
-    const tail = sh(new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.3, 4), track(mat(THREE, col))));
+    for (const sx of [-0.08, 0.08]) {
+      const ey = new THREE.Mesh(new THREE.SphereGeometry(0.032, 6, 5), mat(THREE, 0xf5cc48, { emissive: 0x8a5a10, emissiveIntensity: 0.45 }));
+      ey.position.set(sx, 0.17, 0.39);
+      body.add(ey);
+    }
+    const tail = sh(new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.34, 4), track(mat(THREE, col))));
     tail.rotation.x = -Math.PI / 2;
-    tail.scale.set(1.2, 1, 0.25);
+    tail.scale.set(1.25, 1, 0.22);
     tail.position.set(0, 0.04, -0.4);
-    const wGeo = new THREE.BoxGeometry(0.54, 0.04, 0.26);
-    const wL = sh(new THREE.Mesh(wGeo, track(mat(THREE, col)))); wL.position.set(-0.36, 0.06, 0);
-    const wR = sh(new THREE.Mesh(wGeo, track(mat(THREE, col)))); wR.position.set(0.36, 0.06, 0);
+    const buildWing = sd => {
+      const wp = new THREE.Group();
+      wp.position.set(sd * 0.18, 0.06, 0);
+      const inW = sh(new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.04, 0.24), track(mat(THREE, col))));
+      inW.position.set(sd * 0.15, 0.02, 0);
+      const tipW = sh(new THREE.Mesh(new THREE.ConeGeometry(0.11, 0.28, 4), track(mat(THREE, col))));
+      tipW.rotation.z = sd * -Math.PI / 2;
+      tipW.scale.set(0.35, 1, 1);
+      tipW.position.set(sd * 0.42, 0.01, -0.04);
+      wp.add(inW, tipW);
+      body.add(wp);
+      return wp;
+    };
     body.position.y = 1.05;
-    body.add(torso, head, beak, tail, wL, wR);
-    body.userData.wings = [wL, wR];
+    body.add(torso, head, beak, tail);
+    body.userData.wings = [buildWing(-1), buildWing(1)];
   } else if (e.ai === 'beetle') {
-    const col = dk ? 0x2e2440 : 0x3b261a;
-    const shell = sh(new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 10), track(mat(THREE, col, { metal: 0.25, rough: 0.45 }))));
+    const col = dk ? 0x4e3c70 : 0x543624;
+    const shell = sh(new THREE.Mesh(new THREE.SphereGeometry(0.42, 14, 10), track(mat(THREE, col, { metal: 0.35, rough: 0.38 }))));
     shell.scale.set(1.02, 0.72, 1.35);
-    shell.position.y = 0.3;
+    shell.position.y = 0.32;
     const head = sh(new THREE.Mesh(new THREE.SphereGeometry(0.2, 10, 8), track(mat(THREE, col))));
-    head.position.set(0, 0.26, 0.5);
-    const hornL = sh(new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.3, 6), mat(THREE, 0x6b4228)));
-    hornL.rotation.x = Math.PI / 2.2; hornL.position.set(-0.12, 0.26, 0.68);
+    head.position.set(0, 0.28, 0.5);
+    const hornL = sh(new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.32, 6), mat(THREE, 0x825536)));
+    hornL.rotation.x = Math.PI / 2.2; hornL.position.set(-0.12, 0.28, 0.68);
     const hornR = hornL.clone(); hornR.position.x = 0.12;
+    const legs = [];
+    const legGeo = new THREE.CylinderGeometry(0.032, 0.024, 0.26, 6);
+    legGeo.translate(0, -0.12, 0);
+    for (const lz of [-0.24, 0, 0.24]) {
+      for (const sd of [-1, 1]) {
+        const lg = sh(new THREE.Mesh(legGeo, track(mat(THREE, col))));
+        lg.position.set(sd * 0.36, 0.2, lz);
+        lg.rotation.z = sd * 0.55;
+        body.add(lg);
+        legs.push(lg);
+      }
+    }
     body.add(shell, head, hornL, hornR);
+    body.userData.legs = legs;
   } else {
     // Bristled Wild Boar ('acorn')
-    const col = dk ? 0x3e3448 : 0x5c4230;
+    const col = dk ? 0x5e4e72 : 0x78543c;
     const torso = sh(new THREE.Mesh(new THREE.SphereGeometry(0.38, 14, 10), track(mat(THREE, col))));
     torso.scale.set(0.92, 0.88, 1.35);
-    torso.position.y = 0.4;
-    const ridge = sh(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.16, 0.64), mat(THREE, 0x3a281c)));
-    ridge.position.set(0, 0.72, 0);
-    const snout = sh(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.18, 8), mat(THREE, 0x8a6a5c)));
-    snout.rotation.x = Math.PI / 2; snout.position.set(0, 0.36, 0.52);
-    const tuskL = sh(new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.18, 6), mat(THREE, 0xf2ebd8)));
-    tuskL.rotation.x = -0.35; tuskL.position.set(-0.1, 0.38, 0.52);
+    torso.position.y = 0.44;
+    const ridge = sh(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.16, 0.64), mat(THREE, dk ? 0x3b2f4a : 0x452f20)));
+    ridge.position.set(0, 0.76, 0);
+    const snout = sh(new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.13, 0.18, 8), mat(THREE, 0xa27d6e)));
+    snout.rotation.x = Math.PI / 2; snout.position.set(0, 0.4, 0.52);
+    const tuskL = sh(new THREE.Mesh(new THREE.ConeGeometry(0.04, 0.19, 6), mat(THREE, 0xf5efe0)));
+    tuskL.rotation.x = -0.35; tuskL.position.set(-0.1, 0.42, 0.54);
     const tuskR = tuskL.clone(); tuskR.position.x = 0.1;
-    body.add(torso, ridge, snout, tuskL, tuskR);
+    const earGeo = new THREE.ConeGeometry(0.075, 0.16, 4);
+    const earL = sh(new THREE.Mesh(earGeo, track(mat(THREE, col))));
+    earL.position.set(-0.22, 0.68, 0.26); earL.rotation.set(0.25, 0, 0.55);
+    const earR = earL.clone(); earR.position.x = 0.22; earR.rotation.z = -0.55;
+    for (const sx of [-0.14, 0.14]) {
+      const ey = new THREE.Mesh(new THREE.SphereGeometry(0.038, 6, 5), mat(THREE, 0xfff0c8));
+      ey.position.set(sx, 0.54, 0.44);
+      const pu = new THREE.Mesh(new THREE.SphereGeometry(0.02, 5, 4), mat(THREE, 0x181014));
+      pu.position.set(sx, 0.54, 0.47);
+      body.add(ey, pu);
+    }
+    const legGeo = new THREE.CylinderGeometry(0.052, 0.042, 0.24, 7);
+    legGeo.translate(0, -0.12, 0);
+    const legs = [[-0.18, 0.26, 0.24], [0.18, 0.26, 0.24], [-0.18, 0.26, -0.24], [0.18, 0.26, -0.24]].map(([x, y, z]) => {
+      const lg = sh(new THREE.Mesh(legGeo, track(mat(THREE, dk ? 0x3b2f4a : 0x3d281a))));
+      lg.position.set(x, y, z);
+      body.add(lg);
+      return lg;
+    });
+    body.add(torso, ridge, snout, tuskL, tuskR, earL, earR);
+    body.userData.legs = legs;
   }
 
   function update(dt, eState) {
@@ -1232,7 +1291,11 @@ export function createEnemyRig(THREE, e) {
         wL.rotation.z = flap; wR.rotation.z = -flap;
       }
     } else {
-      body.position.y = Math.abs(Math.sin(eState.t * 10)) * 0.05;
+      body.position.y = Math.abs(Math.sin(eState.t * 10)) * 0.04;
+      const lgs = body.userData.legs || [];
+      lgs.forEach((lg, idx) => {
+        lg.rotation.x = Math.sin(eState.t * 14 + idx * 1.5) * 0.45;
+      });
     }
 
     if (eState.fdx != null || eState.cdx != null) {
@@ -1371,16 +1434,17 @@ export function createBossRig(THREE, kind) {
         const hop = B.hop || 0;
         const jumpY = Math.sin(Math.min(1, hop) * Math.PI) * 3.0;
         body.position.y = jumpY;
-        const sq = B.flash > 0 ? 1.12 : 1 + Math.sin(B.t * 2.6) * 0.03;
-        body.scale.set(sq, 1 / sq, sq);
-        throat.scale.setScalar(1 + Math.sin(B.t * 4.5) * 0.14);
-        hindLegs.forEach(hl => { hl.rotation.x = hop > 0 ? 0.85 : 0; });
+        const crouch = (B.wind || 0) > 0 && B.pend === 'jump';
+        const sq = B.flash > 0 ? 1.12 : crouch ? 1.18 : 1 + Math.sin(B.t * 2.6) * 0.03;
+        body.scale.set(sq, crouch ? 0.78 : 1 / sq, sq);
+        throat.scale.setScalar(crouch ? 1.28 : 1 + Math.sin(B.t * 4.5) * 0.14);
+        hindLegs.forEach(hl => { hl.rotation.x = hop > 0 ? 0.85 : crouch ? -0.28 : 0; });
         shadow.scale.setScalar(Math.max(0.45, 1 - jumpY * 0.12));
         body.rotation.y = Math.atan2(leadWx - B.x, leadWy - B.y);
         for (const m of flashMats) {
           m.color.setHex(B.flash > 0 ? 0xffffff : m.userData.baseColor);
-          m.emissive.setHex(B.flash > 0 ? 0xffffff : 0x000000);
-          m.emissiveIntensity = B.flash > 0 ? 0.65 : 0;
+          m.emissive.setHex(B.flash > 0 ? 0xffffff : crouch ? 0xff4a20 : 0x000000);
+          m.emissiveIntensity = B.flash > 0 ? 0.65 : crouch ? 0.25 : 0;
         }
       }
     };
@@ -1479,10 +1543,11 @@ export function createBossRig(THREE, kind) {
       body.scale.setScalar(fearScale);
       shadow.scale.setScalar(fearScale);
       const calm = !!B.beaten;
+      const wind = (B.wind || 0) > 0;
       leafMat.color.setHex(calm ? 0x4d843c : 0x5b6a34);
-      eyeMat.emissiveIntensity = calm ? 0.05 : (B.phase === 3 ? 1.5 : 1.1);
-      eyeMat.color.setHex(calm ? 0x2a1a10 : (B.phase === 3 ? 0xff7a3a : 0xf0c048));
-      armL.rotation.z = calm ? 0.65 : 0.35 + Math.sin(B.t * 2) * 0.25;
+      eyeMat.emissiveIntensity = calm ? 0.05 : wind ? 1.9 : (B.phase === 3 ? 1.5 : 1.1);
+      eyeMat.color.setHex(calm ? 0x2a1a10 : (wind || B.phase === 3 ? 0xff7a3a : 0xf0c048));
+      armL.rotation.z = calm ? 0.65 : wind ? 1.25 + Math.sin(B.t * 16) * 0.12 : 0.35 + Math.sin(B.t * 2) * 0.25;
       armR.rotation.z = -armL.rotation.z;
       body.rotation.y = Math.atan2(leadWx - B.x, leadWy - B.y) * 0.35;
       for (const m of flashMats) {
