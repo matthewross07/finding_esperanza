@@ -155,19 +155,26 @@ export function createCinematics3D(r3d) {
       });
     const sh = m => { m.castShadow = true; m.receiveShadow = true; return m; };
 
-    // 1. Textured Hardwood Floor, Wainscoted Back Wall, Side Wall, Cozy Rug
-    const floor = new THREE.Mesh(new THREE.BoxGeometry(16, 0.3, 10), mat(0xffffff, { map: createWoodPlankTexture(THREE), r: 0.75 }));
+    // 1. Textured Hardwood Floor, Wainscoted Back & Side Walls, Cozy Rug (no black edge wedges!)
+    const floor = new THREE.Mesh(new THREE.BoxGeometry(28, 0.3, 14), mat(0xffffff, { map: createWoodPlankTexture(THREE), r: 0.75 }));
     floor.position.y = -0.15;
     floor.receiveShadow = true;
 
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(16, 5.8, 0.3), mat(0xffffff, { map: createWainscotWallTexture(THREE), r: 0.9 }));
-    wall.position.set(0, 2.9, -4.6);
+    const wallTex = createWainscotWallTexture(THREE);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(28, 7.2, 0.3), mat(0xffffff, { map: wallTex, r: 0.9 }));
+    wall.position.set(0, 3.6, -4.6);
     wall.receiveShadow = true;
+
+    const sideWallL = new THREE.Mesh(new THREE.BoxGeometry(0.3, 7.2, 16), mat(0xffffff, { map: wallTex, r: 0.9 }));
+    sideWallL.position.set(-8.6, 3.6, 1.5);
+    sideWallL.receiveShadow = true;
+    const sideWallR = sideWallL.clone();
+    sideWallR.position.x = 8.6;
 
     const rug = new THREE.Mesh(new THREE.BoxGeometry(4.4, 0.03, 3.0), mat(0xffffff, { map: createRugTexture(THREE), r: 0.95 }));
     rug.position.set(0.2, 0.02, -1.1);
     rug.receiveShadow = true;
-    g.add(floor, wall, rug);
+    g.add(floor, wall, sideWallL, sideWallR, rug);
 
     // 2. Framed Window with Real Morning Sky/Hill View + Mullions + Sill + Lake Picture
     const winGroup = new THREE.Group();
@@ -291,18 +298,18 @@ export function createCinematics3D(r3d) {
     couch.add(base, back, armL, armR, cush1, cush2);
     g.add(couch);
 
-    // 7. Family & Esperanza Staged Clearly Across the Kitchen
-    const mom = createPersonRig(THREE, PEOPLE.mom, 'hanger');
+    // 7. Family & Esperanza Staged Clearly Across the Kitchen (home clothes, zero cloaks)
+    const mom = createPersonRig(THREE, PEOPLE.mom, 'hanger', { plain: true });
     mom.root.position.set(-2.1, 0, -0.65);
 
-    const dad = createPersonRig(THREE, PEOPLE.dad, 'none');
-    dad.root.position.set(3.05, 0.26, -1.25);
+    const dad = createPersonRig(THREE, PEOPLE.dad, 'none', { plain: true });
+    dad.root.position.set(3.05, 0.34, -1.26);
 
-    const kid = createPersonRig(THREE, PEOPLE.kid, 'toysword');
-    kid.root.position.set(-0.35, 0, 1.35);
+    const kid = createPersonRig(THREE, PEOPLE.kid, 'toysword', { plain: true });
+    kid.root.position.set(-0.45, 0, 1.35);
 
     const dog = createDogRig(THREE);
-    dog.root.position.set(1.0, 0, 1.45);
+    dog.root.position.set(0.95, 0, 1.4);
 
     g.add(mom.root, dad.root, kid.root, dog.root);
 
@@ -366,11 +373,11 @@ export function createCinematics3D(r3d) {
     gapCore.position.set(5.1, 1.0, -2.75);
     g.add(gapGlow, gapCore);
 
-    const mom = createPersonRig(THREE, PEOPLE.mom, 'hanger');
-    const dad = createPersonRig(THREE, PEOPLE.dad, 'none');
-    const dadBroom = createPersonRig(THREE, PEOPLE.dad, 'broom');
+    const mom = createPersonRig(THREE, PEOPLE.mom, 'hanger', { plain: true });
+    const dad = createPersonRig(THREE, PEOPLE.dad, 'none', { plain: true });
+    const dadBroom = createPersonRig(THREE, PEOPLE.dad, 'broom', { plain: true });
     dadBroom.root.visible = false;
-    const kid = createPersonRig(THREE, PEOPLE.kid, 'toysword');
+    const kid = createPersonRig(THREE, PEOPLE.kid, 'toysword', { plain: true });
     const dog = createDogRig(THREE);
     g.add(mom.root, dad.root, dadBroom.root, kid.root, dog.root);
 
@@ -393,9 +400,9 @@ export function createCinematics3D(r3d) {
       g.add(r);
       rings.push(r);
     }
-    const mom = createPersonRig(THREE, PEOPLE.mom, 'none');
-    const dad = createPersonRig(THREE, PEOPLE.dad, 'none');
-    const kid = createPersonRig(THREE, PEOPLE.kid, 'none');
+    const mom = createPersonRig(THREE, PEOPLE.mom, 'none', { plain: true });
+    const dad = createPersonRig(THREE, PEOPLE.dad, 'none', { plain: true });
+    const kid = createPersonRig(THREE, PEOPLE.kid, 'none', { plain: true });
     g.add(mom.root, dad.root, kid.root);
     g.add(new THREE.AmbientLight(0xffffff, 1.1));
     prologueGroup.add(g);
@@ -425,18 +432,18 @@ export function createCinematics3D(r3d) {
       const sT = cue('shake');
       refs.doorPivot.rotation.y = dT >= 0 ? -Math.min(1.45, dT * 4) : 0;
 
-      refs.mom.update({ mv: 0, w: 0, atk: 0, dir: [0.35, 0.9] }, false, 0, 0, t);
-      refs.dad.update({ mv: 0, w: 0, atk: 0, phone: !P.epi ? 1 : 0, dir: [-0.35, 0.92] }, false, 0, 0, t);
-      refs.kid.update({ mv: 0, w: 0, atk: 0, dir: [0.65, 0.75] }, false, 0, 0, t);
+      refs.mom.update({ mv: 0, w: 0, atk: 0, dir: [0.25, 0.96] }, false, 0, 0, t);
+      refs.dad.update({ mv: 0, w: 0, atk: 0, seated: true, phone: !P.epi ? 1 : 0, dir: [-0.28, 0.96] }, false, 0, 0, t);
+      refs.kid.update({ mv: 0, w: 0, atk: 0, dir: [0.45, 0.89] }, false, 0, 0, t);
 
       if (dT < 0) {
         const shakeX = sT >= 0 && sT < 1.1 ? Math.sin(sT * 46) * 0.08 : 0;
         const hop = sT >= 0 && sT < 1.1 ? Math.abs(Math.sin(sT * 9)) * 4 : 0;
-        refs.dog.root.position.set(1.0 + shakeX, 0, 1.45);
-        refs.dog.update(t * 8, false, hop, t, -0.75, 1);
+        refs.dog.root.position.set(0.95 + shakeX, 0, 1.4);
+        refs.dog.update(t * 8, false, hop, t, -0.65, 1);
       } else if (dT < 1.1) {
         const k = Math.min(1, dT / 1.1);
-        refs.dog.root.position.set(1.0 + (-4.8 - 1.0) * k, Math.sin(k * Math.PI) * 0.4, 1.45 + (-4.3 - 1.45) * k);
+        refs.dog.root.position.set(0.95 + (-4.8 - 0.95) * k, Math.sin(k * Math.PI) * 0.4, 1.4 + (-4.3 - 1.4) * k);
         refs.dog.update(t * 14, true, 0, t, -2.35, 1 - k * k);
       } else {
         refs.dog.root.visible = false;
