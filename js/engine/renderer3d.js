@@ -145,7 +145,10 @@ export function createRenderer3D(canvas) {
     camPos: new THREE.Vector3(0, 24, 27),
     shake: 0,
     punch: 0,
-    curBiome: 'meadow'
+    curBiome: 'meadow',
+    // Summon cinematics: dim darkens the world (0..1) toward dimCol; cine aims the camera.
+    dim: 0, dimS: 0, dimCol: new THREE.Color(0x0a0a1e),
+    cine: null, cineYaw: 0
   };
 
   const atm = {
@@ -603,6 +606,8 @@ export function createRenderer3D(canvas) {
   const tmpCol = new THREE.Color();
   const tmpLeaf = new THREE.Color();
   const cDark = new THREE.Color(0x120a28);
+  const fogOut = new THREE.Color();
+  const vigOut = new THREE.Color();
 
   function updateAtmosphere(dt, elapsed, camWx, biomeId, fearFactor = 1, activeLights = []) {
     const m = MOODS[getActiveMoodKey()] || MOODS.golden;
@@ -614,24 +619,27 @@ export function createRenderer3D(canvas) {
     tmpCol.setHex(bt.fog ?? m.fogCol);
     if (darkAmt > 0.01) tmpCol.lerp(cDark, darkAmt * 0.4);
     atm.fogCol.lerp(tmpCol, k);
-    scene.fog.color.copy(atm.fogCol);
-    scene.background.copy(atm.fogCol);
+    state.dimS += ((state.dim || 0) - state.dimS) * (1 - Math.exp(-dt * 5));
+    const dimS = state.dimS < 0.004 ? 0 : state.dimS;
+    fogOut.copy(atm.fogCol).lerp(state.dimCol, dimS * 0.92);
+    scene.fog.color.copy(fogOut);
+    scene.background.copy(fogOut);
     atm.fogDens += (((bt.fogDens ?? m.fogDens) + darkAmt * 0.003) - atm.fogDens) * k;
     scene.fog.density = atm.fogDens;
 
     atm.skyTop.lerp(tmpCol.setHex(m.skyTop), k);
-    atm.skyHorizon.copy(atm.fogCol);
+    atm.skyHorizon.copy(fogOut);
     atm.sunCol.lerp(tmpCol.setHex(bt.sunCol ?? m.sunCol), k);
     sunLight.color.copy(atm.sunCol);
     atm.sunInt += (m.sunInt * (bt.sunInt ?? 1) * (1 - darkAmt * 0.2) - atm.sunInt) * k;
-    sunLight.intensity = atm.sunInt;
+    sunLight.intensity = atm.sunInt * (1 - dimS * 0.9);
 
     atm.hemiSky.lerp(tmpCol.setHex(bt.hemiSky ?? m.hemiSky), k);
     atm.hemiGnd.lerp(tmpCol.setHex(bt.hemiGnd ?? m.hemiGnd), k);
     hemiLight.color.copy(atm.hemiSky);
     hemiLight.groundColor.copy(atm.hemiGnd);
     atm.hemiInt += (m.hemiInt * (bt.hemiInt ?? 1) * (1 - darkAmt * 0.1) - atm.hemiInt) * k;
-    hemiLight.intensity = atm.hemiInt;
+    hemiLight.intensity = atm.hemiInt * (1 - dimS * 0.8);
 
     atm.vig.lerp(tmpCol.setHex(bt.vig ?? m.vig), k);
     atm.sat += (m.sat - atm.sat) * k;
@@ -650,7 +658,7 @@ export function createRenderer3D(canvas) {
       state.waterUniforms.uTime.value = elapsed;
       state.waterUniforms.uDeepColor.value.setHex(m.waterDeep);
       state.waterUniforms.uShallowColor.value.setHex(m.waterShallow);
-      state.waterUniforms.uFogColor.value.copy(atm.fogCol);
+      state.waterUniforms.uFogColor.value.copy(fogOut);
       state.waterUniforms.uFogDensity.value = atm.fogDens;
     }
 
@@ -711,7 +719,7 @@ export function createRenderer3D(canvas) {
       if (src) {
         pl.position.set(src.x, src.y, src.z);
         pl.color.setHex(src.color ?? 0xffb060);
-        pl.intensity = src.intensity * 0.32;
+        pl.intensity = src.intensity * 0.32 * (1 - dimS * 0.7);
         pl.distance = src.distance ?? 15;
       } else {
         pl.intensity = 0;
@@ -719,8 +727,8 @@ export function createRenderer3D(canvas) {
     }
 
     finalMat.uniforms.uTime.value = elapsed;
-    finalMat.uniforms.uFogColor.value.copy(atm.fogCol);
-    finalMat.uniforms.uVig.value.copy(atm.vig);
+    finalMat.uniforms.uFogColor.value.copy(fogOut);
+    finalMat.uniforms.uVig.value.copy(vigOut.copy(atm.vig).lerp(state.dimCol, dimS * 0.8));
     finalMat.uniforms.uSat.value = atm.sat;
     finalMat.uniforms.uBloom.value = 0.85 * atm.bloom;
   }
@@ -730,9 +738,12 @@ export function createRenderer3D(canvas) {
     if (camera.fov !== 20) { camera.fov = 20; camera.updateProjectionMatrix(); }
     let tx = to3X(targetWx) + dirX * 0.9;
     let tz = to3Z(targetWy) + dirY * 0.9;
-    const ty = targetY + 0.7;
+    let ty = targetY + 0.7;
     let dist = 36;
-    if (bossActive) {
+    const cine = state.cine;
+    if (cine) {
+      tx = cine.x; tz = cine.z; ty = cine.y; dist = cine.dist;
+    } else if (bossActive) {
       tx += (to3X(bossWx) - tx) * 0.36;
       tz += (to3Z(bossWy) - tz) * 0.36;
       dist = 46;
@@ -748,7 +759,8 @@ export function createRenderer3D(canvas) {
     const sx = (Math.random() - 0.5) * state.shake * 0.05;
     const sy = (Math.random() - 0.5) * state.shake * 0.05;
 
-    const yaw = BASE_YAW + state.camYawOffset;
+    state.cineYaw += ((cine ? cine.yaw || 0 : 0) - state.cineYaw) * (snap ? 1 : 1 - Math.exp(-dt * 3));
+    const yaw = BASE_YAW + state.camYawOffset + state.cineYaw;
     const d = state.camDist * (1 - state.punch * 0.035);
     const horiz = Math.cos(state.camPitch) * d;
     const vert = Math.sin(state.camPitch) * d;

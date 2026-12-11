@@ -570,25 +570,29 @@ export function createCinematics3D(r3d) {
 }
 
 /**
- * Draw the crisp theatrical Friend Summon overlay onto the 2D HUD canvas.
+ * Captions for a friend summon, drawn over the 3D set piece: a soft vignette,
+ * letterbox bars, the name card, the poem, the spoken lines and the result.
+ * scr is the target's position on screen.
  */
-export function drawSummonOverlay(ctx, view, summon, isTouch) {
+const SUMMON_ACCENT = { scott: '#ffd24a', etan: '#9cff6a', mark: '#bfe6ff', sean: '#f2f4fa' };
+export function drawSummonOverlay(ctx, view, summon, isTouch, scr) {
   const { W, H } = view;
   const d = summon.def;
   const t = summon.t;
   const id = summon.f.id;
+  const acc = SUMMON_ACCENT[id];
+  const narrow = W < 640;
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const ease = x => (x < 0 ? 0 : x > 1 ? 1 : 1 - (1 - x) * (1 - x) * (1 - x));
   const a = Math.min(clamp(t / 0.65, 0, 1), clamp((d.D - t) / 0.65, 0, 1));
+  const tx = scr && scr.visible ? scr.x : W / 2, ty = scr && scr.visible ? scr.y : H / 2;
 
-  ctx.clearRect(0, 0, W, H);
-  ctx.fillStyle = `rgba(${d.bg},${(id === 'sean' ? 0.88 : 0.72) * a})`;
+  // Vignette: the 3D scene does its own darkening, this only closes the edges in.
+  const vg = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.28, W / 2, H / 2, Math.max(W, H) * 0.72);
+  vg.addColorStop(0, `rgba(${d.bg},0)`);
+  vg.addColorStop(1, `rgba(${d.bg},${0.78 * a})`);
+  ctx.fillStyle = vg;
   ctx.fillRect(0, 0, W, H);
-
-  const bh = H * 0.1 * a;
-  ctx.fillStyle = '#0c0d12';
-  ctx.fillRect(0, 0, W, bh);
-  ctx.fillRect(0, H - bh, W, bh);
 
   const txt = (s, x, y, size, col, align = 'center', w = 700, out = 6) => {
     ctx.font = `${w} ${size}px Fredoka, sans-serif`;
@@ -604,53 +608,126 @@ export function drawSummonOverlay(ctx, view, summon, isTouch) {
     ctx.fillText(s, x, y);
   };
 
-  if (t > 0.35 && t < 3.4) {
-    const ca = Math.min(clamp((t - 0.35) / 0.35, 0, 1), clamp((3.4 - t) / 0.35, 0, 1)) * a;
+  // Sean: eyes in the dark, until the lights come back.
+  if (id === 'sean' && t > 1 && t < 5.3) {
+    const n = Math.floor(t * 1.3);
+    const blink = (t * 1.3) % 1;
+    if (blink > 0.12 && blink < 0.9) {
+      const ex = W * (0.2 + 0.6 * ((n * 0.37) % 1)), ey = H * (0.26 + 0.4 * ((n * 0.61) % 1));
+      ctx.fillStyle = `rgba(255,255,255,${0.9 * a})`;
+      for (const o of [-13, 13]) {
+        ctx.beginPath();
+        ctx.ellipse(ex + o, ey, 7, 2.4, o < 0 ? 0.12 : -0.12, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  // Name card: a banner that slides in from the left.
+  if (t > 0.35 && t < 3.2) {
+    const ca = Math.min(clamp((t - 0.35) / 0.35, 0, 1), clamp((3.2 - t) / 0.35, 0, 1)) * a;
+    const slide = (1 - ease((t - 0.35) / 0.5)) * -60;
+    const cy = H * 0.1 + (narrow ? 46 : 58);
+    const nameSize = Math.min(52, W / 8), bw = Math.min(W - 24, 560), bh = nameSize + 44;
     ctx.save();
     ctx.globalAlpha = ca;
-    txt(d.card[0], W / 2, H * 0.22, Math.min(48, W / 9), '#fff8e7');
-    txt(d.card[1], W / 2, H * 0.22 + 38, Math.min(18, W / 24), '#f2d38a', 'center', 500, 4);
+    ctx.translate(slide, 0);
+    const bg = ctx.createLinearGradient(W / 2 - bw / 2, 0, W / 2 + bw / 2, 0);
+    bg.addColorStop(0, 'rgba(8,8,16,0)');
+    bg.addColorStop(0.18, 'rgba(8,8,16,.72)');
+    bg.addColorStop(0.82, 'rgba(8,8,16,.72)');
+    bg.addColorStop(1, 'rgba(8,8,16,0)');
+    ctx.fillStyle = bg;
+    ctx.fillRect(W / 2 - bw / 2, cy - bh / 2, bw, bh);
+    ctx.fillStyle = acc;
+    ctx.fillRect(W / 2 - bw * 0.3, cy - bh / 2, bw * 0.6 * ease((t - 0.4) / 0.6), 2);
+    ctx.fillRect(W / 2 + bw * 0.3 - bw * 0.6 * ease((t - 0.4) / 0.6), cy + bh / 2 - 2, bw * 0.6 * ease((t - 0.4) / 0.6), 2);
+    txt(d.card[0].split('').join(' '), W / 2, cy - 12, nameSize, '#fff8e7', 'center', 700, 0);
+    const sub = d.card[1].split(' · ');
+    txt(sub[sub.length - 1].toUpperCase(), W / 2, cy + nameSize * 0.5 + 4, Math.min(15, W / 30), acc, 'center', 600, 0);
+    if (sub.length > 1) txt(sub.slice(0, -1).join(' · '), W / 2, cy - bh / 2 - 14, Math.min(14, W / 32), 'rgba(255,248,231,.85)', 'center', 500, 4);
     ctx.restore();
   }
 
+  // The poem. Mark's lines write themselves, then fly at the patient.
   if (d.poem) {
+    const px = narrow ? W / 2 : W * 0.7, py = narrow ? H * 0.1 + 124 : H * 0.24;
+    const size = Math.min(28, W / 20);
     d.poem.forEach((ln, i) => {
-      const st = (id === 'etan' ? 1.6 : 2.3) + i * 0.78;
-      if (t > st && t < 5.7) {
-        ctx.save();
-        ctx.globalAlpha = clamp((t - st) / 0.4, 0, 1) * a;
-        txt(ln, W / 2, H * 0.38 + i * 40, Math.min(30, W / 20), id === 'etan' ? '#ffe4b8' : '#ffe9a0', 'center', 600, 6);
-        ctx.restore();
+      const st = (id === 'etan' ? 1.6 : 2.3) + i * (id === 'etan' ? 0.8 : 0.75);
+      const end = id === 'etan' ? 5.5 : 5.85;
+      if (t <= st || t >= end) return;
+      let x = px, y = py + i * (size + 12), al = clamp((t - st) / 0.4, 0, 1) * a, text = ln;
+      if (id === 'mark') {
+        text = ln.slice(0, Math.floor(clamp((t - st) / 0.6, 0, 1) * ln.length));
+        const fly = ease((t - 5.2 - i * 0.13) / 0.35);
+        x += (tx - x) * fly;
+        y += (ty - y) * fly;
+        al *= 1 - fly * 0.85;
+      } else {
+        al *= clamp((end - t) / 0.3, 0, 1);
+        y -= (1 - ease((t - st) / 0.5)) * -14;
       }
+      ctx.save();
+      ctx.globalAlpha = al;
+      ctx.shadowColor = acc;
+      ctx.shadowBlur = 16;
+      txt(text, x, y, size, id === 'etan' ? '#ffe4b8' : '#fff4c8', 'center', 600, 5);
+      ctx.restore();
     });
   }
 
   if (id === 'scott' && t > 5.2 && t < 8.2) {
     const p = ease((t - 5.2) / 0.4);
     ctx.save();
-    ctx.translate(W / 2, H * 0.36);
-    ctx.scale(p, p);
-    txt(summon.special === 'log' ? 'ORDER IN THE FOREST!!' : d.big, 0, 0, Math.min(58, W / 10), '#fff1a8');
+    ctx.globalAlpha = clamp((8.2 - t) / 0.4, 0, 1);
+    ctx.translate(W / 2, H * 0.27);
+    ctx.rotate(-0.04);
+    ctx.scale(p * (1 + Math.max(0, 0.25 - (t - 5.2)) * 1.6), p);
+    txt(summon.special === 'log' ? 'ORDER IN THE FOREST!!' : d.big, 0, 0, Math.min(60, W / 10), '#fff1a8', 'center', 700, 9);
     ctx.restore();
   }
 
+  // Spoken lines sit in a caption plate above the lower bar.
   for (const [st, en, text] of d.lines) {
     if (t > st && t < en) {
       let line = text;
       if (summon.special === 'log') {
         line = st < 2 ? 'Your Honor... this LOG is in CONTEMPT.' : st < 4 ? '...of trail.' : 'Case closed.';
       }
-      txt(line, W / 2, H * 0.68, Math.min(26, W / 22), '#fff8e7', 'center', 600, 6);
+      const size = Math.min(24, W / 27);
+      ctx.save();
+      ctx.globalAlpha = Math.min(clamp((t - st) / 0.2, 0, 1), clamp((en - t) / 0.2, 0, 1));
+      ctx.font = `600 ${size}px Fredoka, sans-serif`;
+      const tw = Math.min(W - 28, ctx.measureText(line).width + 44), cy = H * 0.9 - size * 1.9;
+      ctx.fillStyle = 'rgba(8,8,16,.7)';
+      ctx.beginPath();
+      const x0 = W / 2 - tw / 2, hh = size * 2, r = hh / 2;
+      ctx.moveTo(x0 + r, cy - r); ctx.arcTo(x0 + tw, cy - r, x0 + tw, cy + r, r); ctx.arcTo(x0 + tw, cy + r, x0, cy + r, r);
+      ctx.arcTo(x0, cy + r, x0, cy - r, r); ctx.arcTo(x0, cy - r, x0 + tw, cy - r, r);
+      ctx.fill();
+      ctx.fillStyle = acc;
+      ctx.beginPath();
+      ctx.arc(x0 + r * 0.75, cy, 4, 0, Math.PI * 2);
+      ctx.fill();
+      txt(line, W / 2 + 6, cy + 1, size, '#fff8e7', 'center', 600, 0);
+      ctx.restore();
     }
   }
 
   if (t > d.hit + 0.5 && t < d.D - 0.35 && summon.special !== 'log') {
+    const ra = clamp((t - d.hit - 0.5) / 0.4, 0, 1) * a, rise = (1 - ease((t - d.hit - 0.5) / 0.6)) * 18;
     ctx.save();
-    ctx.globalAlpha = clamp((t - d.hit - 0.5) / 0.4, 0, 1) * a;
-    if (summon.tgtBoss) txt('-25% BOSS HP', W / 2, H * 0.5, Math.min(44, W / 12), '#ffe27a');
-    txt('+3 HEARTS', W / 2, H * 0.78, Math.min(28, W / 18), '#ff9aaa');
+    ctx.globalAlpha = ra;
+    if (summon.tgtBoss) txt('-25% BOSS HP', tx, clamp(ty - 150, H * 0.2, H * 0.6) + rise, Math.min(44, W / 12), '#ffe27a', 'center', 700, 8);
+    txt('+3 HEARTS', W / 2, H * 0.9 - (narrow ? 96 : 112) + rise, Math.min(26, W / 18), '#ff9aaa');
     ctx.restore();
   }
+
+  const bh = H * 0.1 * a;
+  ctx.fillStyle = '#07070c';
+  ctx.fillRect(0, 0, W, bh);
+  ctx.fillRect(0, H - bh, W, bh);
 
   if (summon.seen && t < d.D - 0.8) {
     txt(isTouch ? 'Tap to skip' : 'Space to skip', W - 20, H - bh / 2, 14, 'rgba(255,255,255,.78)', 'right', 500, 0);

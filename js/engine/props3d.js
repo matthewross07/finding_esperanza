@@ -133,6 +133,7 @@ export function buildWorldProps3D(r3d, W) {
       im4.setColorAt(i, col.setHex(pal[3]).multiplyScalar(shade));
     });
     [imT, im1, im2, im3, im4].forEach(im => {
+      im.userData.tree = true;
       im.frustumCulled = false;
       im.castShadow = isPBR;
       im.receiveShadow = isPBR;
@@ -181,6 +182,7 @@ export function buildWorldProps3D(r3d, W) {
     });
 
     [imT, imB, ...puffs].forEach(im => {
+      im.userData.tree = true;
       im.frustumCulled = false;
       im.castShadow = isPBR;
       im.receiveShadow = isPBR;
@@ -214,6 +216,7 @@ export function buildWorldProps3D(r3d, W) {
       im3.setColorAt(i, col.setHex(pal[(t.v + 2) % pal.length]).multiplyScalar(0.92));
     });
     [imT, im1, im2, im3].forEach(im => {
+      im.userData.tree = true;
       im.frustumCulled = false;
       im.castShadow = isPBR;
       im.receiveShadow = isPBR;
@@ -242,6 +245,7 @@ export function buildWorldProps3D(r3d, W) {
       imP.setMatrixAt(i, dummy.matrix); im1.setMatrixAt(i, dummy.matrix); im2.setMatrixAt(i, dummy.matrix);
     });
     [imP, im1, im2].forEach(im => {
+      im.userData.tree = true;
       im.frustumCulled = false;
       im.castShadow = isPBR;
       im.receiveShadow = isPBR;
@@ -599,51 +603,120 @@ export function buildWorldProps3D(r3d, W) {
   });
 
   // ---------- 6. Treasure Chests ----------
+  // Tapered plank body on four feet, brass straps and corner posts, a barrel lid
+  // on a back hinge, and treasure light inside that shows when the lid lifts.
   const chestMap = new Map();
+  const archGeo = (r, len, flat) => {
+    const geo = new THREE.CylinderGeometry(r, r, len, 6, 1, false, 0, Math.PI);
+    geo.rotateZ(Math.PI / 2);
+    geo.scale(1, flat, 1);
+    return geo;
+  };
   for (const c of W.CHESTS) {
     const g = new THREE.Group();
     const y = hAt(c.x, c.y);
     g.position.set(to3X(c.x), y, to3Z(c.y));
-    g.rotation.y = -0.35;
+    g.rotation.y = -0.45;
+    const body = new THREE.Group();
+    g.add(body);
+    const sc = c.gold ? 1.28 : 1.14;
+    body.scale.setScalar(sc);
 
-    const bodyMat = new THREE.MeshStandardMaterial({ color: c.gold ? 0xf2b632 : 0x9c5a32, roughness: c.gold ? 0.42 : 0.85, metalness: c.gold ? 0.38 : 0.05, flatShading: true });
-    const bandMat = new THREE.MeshStandardMaterial({ color: c.gold ? 0xfff1a8 : 0xe0b060, roughness: 0.36, metalness: 0.42, flatShading: true });
+    const mat = (color, em = 0x000000, ei = 0, o = {}) => new THREE.MeshStandardMaterial({ color, roughness: o.r ?? 0.9, metalness: o.m ?? 0, flatShading: true, emissive: em, emissiveIntensity: ei });
+    const woodA = c.gold ? mat(0xf6bc3a, 0x8a5200, 0.35, { r: 0.5, m: 0.3 }) : mat(0xb06c3c);
+    const woodB = c.gold ? mat(0xdc9426, 0x8a5200, 0.3, { r: 0.5, m: 0.3 }) : mat(0x8a4e2a);
+    const trim = c.gold ? mat(0xfff3b8, 0xffd060, 0.45, { r: 0.4, m: 0.4 }) : mat(0xecc060, 0x7a5010, 0.3, { r: 0.45, m: 0.4 });
+    const dark = mat(c.gold ? 0x7a4a10 : 0x3e2414);
+    const cm = (geo, m, parent, x = 0, yy = 0, z = 0) => {
+      const k = new THREE.Mesh(geo, m);
+      k.position.set(x, yy, z);
+      k.castShadow = isPBR;
+      k.receiveShadow = isPBR;
+      parent.add(k);
+      return k;
+    };
 
-    const base = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.5, 0.68), bodyMat);
-    base.position.y = 0.25;
-    base.castShadow = isPBR;
-    base.receiveShadow = isPBR;
-    g.add(base);
+    const BW = 1.04, BH = 0.5, BD = 0.68, Y0 = 0.1;
+    for (const [fx, fz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) cm(new THREE.BoxGeometry(0.17, 0.12, 0.17), dark, body, fx * 0.4, 0.06, fz * 0.24);
+    const boxGeo = new THREE.BoxGeometry(BW, BH, BD);
+    const bp = boxGeo.attributes.position;
+    for (let k = 0; k < bp.count; k++) if (bp.getY(k) < 0) { bp.setX(k, bp.getX(k) * 0.9); bp.setZ(k, bp.getZ(k) * 0.88); }
+    boxGeo.computeVertexNormals();
+    cm(boxGeo, woodA, body, 0, Y0 + BH / 2, 0);
+    // Darker plank row and straps.
+    cm(new THREE.BoxGeometry(BW * 0.955, 0.15, BD * 0.955), woodB, body, 0, Y0 + 0.2, 0).scale.set(1.012, 1, 1.02);
+    for (const sx of [-1, 1]) cm(new THREE.BoxGeometry(0.13, BH + 0.02, BD + 0.045), trim, body, sx * 0.31, Y0 + BH / 2 + 0.01, 0);
+    for (const [fx, fz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) cm(new THREE.BoxGeometry(0.1, BH + 0.03, 0.1), trim, body, fx * (BW / 2 - 0.035), Y0 + BH / 2 + 0.015, fz * (BD / 2 - 0.035));
+    cm(new THREE.BoxGeometry(BW + 0.07, 0.08, BD + 0.07), dark, body, 0, Y0 + BH - 0.01, 0);
+    for (const sx of [-1, 1]) {
+      const ring = cm(new THREE.TorusGeometry(0.09, 0.025, 4, 8), trim, body, sx * (BW / 2 + 0.03), Y0 + 0.28, 0);
+      ring.rotation.y = Math.PI / 2;
+    }
 
-    const band = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.52, 0.71), bandMat);
-    band.position.y = 0.25;
-    g.add(band);
+    // What is inside.
+    const glowMat = new THREE.MeshBasicMaterial({ color: c.gold ? 0xfff0a0 : 0xffe08a });
+    const inside = new THREE.Group();
+    inside.visible = false;
+    body.add(inside);
+    const glowTop = new THREE.Mesh(new THREE.BoxGeometry(BW - 0.1, 0.03, BD - 0.1), glowMat);
+    glowTop.position.y = Y0 + BH + 0.03;
+    inside.add(glowTop);
+    const coinMat = mat(0xffd84a, 0xffb020, 0.9, { r: 0.4, m: 0.5 });
+    for (let k = 0; k < 6; k++) {
+      const coin = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.085, 0.03, 7), coinMat);
+      coin.position.set(-0.3 + (k % 3) * 0.3 + (k > 2 ? 0.12 : 0), Y0 + BH + 0.075 + (k % 2) * 0.03, -0.12 + Math.floor(k / 3) * 0.22);
+      coin.rotation.set(0.5 + k * 0.7, k, 0.3 * k);
+      inside.add(coin);
+    }
+    const gem = new THREE.Mesh(new THREE.OctahedronGeometry(0.11, 0), mat(c.gold ? 0xff5a7a : 0x6ad8ff, c.gold ? 0xff2a5a : 0x2aa8ff, 0.9));
+    gem.position.set(0.02, Y0 + BH + 0.16, 0.02);
+    inside.add(gem);
 
     const lidPivot = new THREE.Group();
-    lidPivot.position.set(0, 0.5, -0.34);
-    const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.99, 8, 1, false, 0, Math.PI), bodyMat);
-    lid.rotation.z = Math.PI / 2;
-    lid.rotation.x = -Math.PI / 2;
-    lid.position.set(0, 0, 0.34);
-    lid.castShadow = isPBR;
-    const lock = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.18, 0.08), bandMat);
-    lock.position.set(0, 0.02, 0.72);
-    lidPivot.add(lid, lock);
-    g.add(lidPivot);
+    lidPivot.position.set(0, Y0 + BH + 0.03, -BD / 2);
+    body.add(lidPivot);
+    const LR = BD / 2 + 0.02;
+    cm(archGeo(LR, BW + 0.04, 0.84), woodA, lidPivot, 0, 0, BD / 2);
+    for (const sx of [-1, 1]) cm(archGeo(LR + 0.022, 0.13, 0.86), trim, lidPivot, sx * 0.31, 0, BD / 2);
+    for (const sx of [-1, 1]) cm(archGeo(LR + 0.012, 0.07, 0.85), trim, lidPivot, sx * (BW / 2 - 0.005), 0, BD / 2);
+    cm(new THREE.BoxGeometry(BW + 0.02, 0.035, BD + 0.02), dark, lidPivot, 0, 0.005, BD / 2);
+    // Lock plate and its jewel.
+    cm(new THREE.BoxGeometry(0.24, 0.27, 0.07), trim, lidPivot, 0, -0.04, BD + 0.035);
+    const jewel = cm(new THREE.OctahedronGeometry(0.075, 0), mat(c.gold ? 0xff4a6a : 0x4a2a16, c.gold ? 0xff2a5a : 0x000000, c.gold ? 0.9 : 0), lidPivot, 0, -0.05, BD + 0.08);
+    jewel.scale.set(1, 1.2, 0.6);
+    if (c.gold) {
+      const star = cm(new THREE.OctahedronGeometry(0.12, 0), trim, lidPivot, 0, LR * 0.84 + 0.03, BD / 2);
+      star.scale.set(1.5, 0.5, 1.5);
+    }
 
-    let aura = null;
+    // Light that pours out when it opens.
+    const beamMat = new THREE.MeshBasicMaterial({ color: c.gold ? 0xfff0a0 : 0xffe9b0, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide });
+    const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.75, 0.36, 3.6, 12, 1, true), beamMat);
+    beam.position.y = Y0 + BH + 1.8;
+    beam.visible = false;
+    body.add(beam);
+
+    let aura = null, motes = null;
     if (c.gold) {
       aura = new THREE.Mesh(
-        new THREE.RingGeometry(0.65, 1.15, 20),
+        new THREE.RingGeometry(0.8, 1.2, 24),
         new THREE.MeshBasicMaterial({ color: 0xffd76a, transparent: true, opacity: 0.35, side: THREE.DoubleSide, depthWrite: false })
       );
       aura.rotation.x = -Math.PI / 2;
       aura.position.y = 0.05;
       g.add(aura);
+      motes = new THREE.Group();
+      const moteMat = new THREE.MeshBasicMaterial({ color: 0xfff3b8 });
+      for (let k = 0; k < 4; k++) {
+        const mo = new THREE.Mesh(new THREE.OctahedronGeometry(0.07, 0), moteMat);
+        mo.position.set(Math.cos(k * 1.57) * 0.95, 0.7 + (k % 2) * 0.5, Math.sin(k * 1.57) * 0.95);
+        motes.add(mo);
+      }
+      g.add(motes);
     }
 
     worldGroup.add(g);
-    chestMap.set(c.id, { c, group: g, lidPivot, aura });
+    chestMap.set(c.id, { c, group: g, body, sc, lidPivot, aura, motes, inside, glowMat, beam, beamMat, gem, openAt: null, seen: false });
   }
 
   // ---------- 7. Collectible Memories ----------
@@ -952,12 +1025,50 @@ export function buildWorldProps3D(r3d, W) {
       const entry = chestMap.get(c.id);
       if (!entry) continue;
       entry.group.visible = !c.gold || S._goldOk;
-      const targetRot = c.open ? -1.45 : 0;
-      entry.lidPivot.rotation.x += (targetRot - entry.lidPivot.rotation.x) * 0.2;
+      // A chest found already open (a loaded save) skips the opening.
+      if (!entry.seen) { entry.seen = true; if (c.open) entry.openAt = -99; }
+      if (c.open && entry.openAt == null) entry.openAt = t;
+      if (!c.open) entry.openAt = null;
+      const e = entry, sc = e.sc;
+      if (!c.open) {
+        // Closed: every few seconds it hops and the lid lifts a crack.
+        const ph = (t * 0.36 + c.x * 0.013) % 1;
+        const hop = ph < 0.16 ? Math.sin((ph / 0.16) * Math.PI) : 0;
+        const wig = ph < 0.16 ? Math.sin((ph / 0.16) * Math.PI * 4) * 0.05 : 0;
+        e.body.position.y = hop * 0.16;
+        e.body.rotation.z = wig;
+        e.body.scale.set(sc * (1 - hop * 0.05), sc * (1 + hop * 0.08), sc * (1 - hop * 0.05));
+        e.lidPivot.rotation.x = -hop * 0.22;
+        e.inside.visible = hop > 0.05;
+        e.glowMat.color.setHex(c.gold ? 0xfff0a0 : 0xffe08a);
+        e.beam.visible = false;
+      } else {
+        const ot = t - e.openAt;
+        const u = Math.min(1, Math.max(0, ot / 0.5));
+        const c1 = 2.6, back = 1 + (c1 + 1) * (u - 1) ** 3 + c1 * (u - 1) ** 2;
+        e.lidPivot.rotation.x = -1.62 * back;
+        const pop = ot < 0.45 ? Math.sin((ot / 0.45) * Math.PI) : 0;
+        e.body.position.y = pop * 0.22;
+        e.body.rotation.z = 0;
+        e.body.scale.set(sc * (1 + pop * 0.1), sc * (1 - pop * 0.12 + (ot < 0.12 ? 0 : pop * 0.2)), sc * (1 + pop * 0.1));
+        e.inside.visible = true;
+        const cool = Math.min(1, Math.max(0, (ot - 2.5) / 3));
+        e.glowMat.color.setHex(c.gold ? 0xfff0a0 : 0xffe08a).multiplyScalar(1 - cool * 0.55);
+        e.gem.rotation.y = t * 1.6;
+        e.gem.position.y = 0.78 + Math.sin(t * 2.2) * 0.04 + Math.min(1, ot * 2) * 0.12;
+        const bo = ot < 0 ? 0 : Math.min(1, ot / 0.18) * Math.max(0, 1 - ot / 2.2);
+        e.beam.visible = bo > 0.01;
+        e.beamMat.opacity = bo * 0.5;
+        e.beam.rotation.y = t * 0.8;
+        e.beam.scale.set(1 + Math.sin(t * 9) * 0.04, 0.6 + Math.min(1, ot / 0.3) * 0.4, 1 + Math.sin(t * 9) * 0.04);
+      }
       if (entry.aura) {
         entry.aura.visible = !c.open && S._goldOk;
         const p = 0.9 + Math.sin(t * 3 + c.x) * 0.14;
         entry.aura.scale.set(p, p, 1);
+        entry.motes.visible = !c.open && S._goldOk;
+        entry.motes.rotation.y = t * 0.9;
+        entry.motes.children.forEach((mo, k) => { mo.position.y = 0.75 + Math.sin(t * 2 + k * 1.6) * 0.3; mo.rotation.y = t * 3; });
       }
     }
 
@@ -1054,5 +1165,42 @@ export function buildWorldProps3D(r3d, W) {
     return lights.slice(0, 4);
   }
 
-  return { updateWorldProps, signEntries };
+  // ---------- Clearings ----------
+  // A summon needs a stage: trees on the spot, and between it and the camera,
+  // shrink into the ground for as long as it lasts (k: 0 = forest as it was, 1 = cleared).
+  const treeMeshes = worldGroup.children.filter(o => o.isInstancedMesh && o.userData.tree);
+  const clrM = new THREE.Matrix4(), clrS = new THREE.Vector3();
+  let clearSet = null, clearKey = '';
+  function restoreClearing() {
+    if (!clearSet) return;
+    for (const e of clearSet) { e.im.setMatrixAt(e.i, e.m); e.im.instanceMatrix.needsUpdate = true; }
+    clearSet = null;
+    clearKey = '';
+  }
+  function setClearing(cx, cz, camX, camZ, k) {
+    const key = k > 0 ? cx.toFixed(2) + ',' + cz.toFixed(2) : '';
+    if (key !== clearKey) restoreClearing();
+    if (k <= 0) return;
+    if (!clearSet) {
+      clearSet = [];
+      clearKey = key;
+      for (const im of treeMeshes) {
+        for (let i = 0; i < im.count; i++) {
+          im.getMatrixAt(i, clrM);
+          const vx = clrM.elements[12] - cx, vz = clrM.elements[14] - cz;
+          const along = vx * camX + vz * camZ;
+          const perp = Math.abs(vx * camZ - vz * camX);
+          if (vx * vx + vz * vz < 6.2 * 6.2 || (along > -3 && along < 9 && perp < 5.2)) clearSet.push({ im, i, m: clrM.clone() });
+        }
+      }
+    }
+    const sc = Math.max(0.001, 1 - k);
+    for (const e of clearSet) {
+      clrM.copy(e.m).scale(clrS.set(sc, sc, sc));
+      e.im.setMatrixAt(e.i, clrM);
+      e.im.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  return { updateWorldProps, signEntries, setClearing };
 }

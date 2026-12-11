@@ -548,6 +548,12 @@ export function createPersonRig(THREE, p, itemOverride = null, opts = {}) {
       }
     }
 
+    // Held poses for the summon set pieces.
+    if (h.pose === 'raise') { armRx = -2.85 + Math.sin(t * 5) * 0.06; weapX = 0.55; lean = -0.14; }
+    else if (h.pose === 'slam') { armRx = -0.8; weapX = 1.3; lean = 0.34; }
+    else if (h.pose === 'point') { armRx = -1.5; weapX = 1.5; lean = 0.1; }
+    else if (h.pose === 'stir') { armRx = -1.1 + Math.sin(t * 6) * 0.2; armRz = -0.2 + Math.cos(t * 6) * 0.24; weapX = 0.3; lean = 0.2; }
+
     armR.rotation.x = armRx;
     armR.rotation.z = armRz;
     armL.rotation.x = armLx;

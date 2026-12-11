@@ -6,6 +6,7 @@ import { createRenderer3D, to3X, to3Z } from './engine/renderer3d.js';
 import { buildWorldProps3D } from './engine/props3d.js';
 import { PEOPLE, OUTFITS, SPECIES, createPersonRig, createDogRig, createEnemyRig, createBossRig } from './engine/actors3d.js';
 import { createCombatFX3D } from './engine/combatfx3d.js';
+import { createSummons3D } from './engine/summons3d.js';
 import { createCinematics3D, drawSummonOverlay } from './engine/cinematics.js';
 import { createWorld1, buildSpawn1 } from './world.js';
 import { T } from './story.js';
@@ -27,6 +28,7 @@ const view = { W: window.innerWidth, H: window.innerHeight, DPR: 1 };
 
 const r3d = createRenderer3D(cv3d);
 const fx3d = createCombatFX3D(r3d);
+const summons3d = createSummons3D(r3d, { burst: (...a) => burstW(...a), clearing: (...a) => { if (props3d) props3d.setClearing(...a); } });
 const cine3d = createCinematics3D(r3d);
 
 function resizeAll() {
@@ -219,6 +221,7 @@ function loadWorld() {
   r3d.buildWorldVisuals(Wd, runRNG);
   props3d = buildWorldProps3D(r3d, Wd, runRNG);
   fx3d.clear();
+  summons3d.clear();
 
   chests = Wd.CHESTS.map(c => ({ ...c, open: S.open.includes(c.id) }));
   glim = Wd.GLIMPSES.map((g, i) => ({ ...g, x0: g.x, state: S.glimpse.includes(i) ? 'gone' : 'wait', t: 0 }));
@@ -459,7 +462,19 @@ function nextLine() {
   S.dlgReady = performance.now() + 260;
 }
 
-const CHEST_SVG = g => `<svg viewBox="0 0 92 80"><ellipse cx="46" cy="74" rx="38" ry="5" fill="rgba(0,0,0,.15)"/><path d="M8 34h76v34a6 6 0 0 1-6 6H14a6 6 0 0 1-6-6z" fill="${g ? '#f2b632' : '#a8643a'}"/><path d="M6 34L12 10h68l6 24z" fill="${g ? '#c98a12' : '#7a4526'}"/><rect x="20" y="34" width="8" height="40" fill="${g ? '#fff1a8' : '#e0b060'}"/><rect x="64" y="34" width="8" height="40" fill="${g ? '#fff1a8' : '#e0b060'}"/><rect x="10" y="28" width="72" height="8" rx="3" fill="${g ? '#fff6c8' : '#ffe9a8'}"/><circle cx="46" cy="16" r="5" fill="#fff"/></svg>`;
+const CHEST_SVG = g => {
+  const [body, shade, lid, trim] = g ? ['#f6bc3a', '#dc9426', '#c98312', '#fff3b8'] : ['#b06c3c', '#8a4e2a', '#74401f', '#ecc060'];
+  const star = (x, y, r) => `<path d="M${x} ${y - r}l${r * 0.28} ${r * 0.72}l${r * 0.72} ${r * 0.28}l${-r * 0.72} ${r * 0.28}l${-r * 0.28} ${r * 0.72}l${-r * 0.28} ${-r * 0.72}l${-r * 0.72} ${-r * 0.28}l${r * 0.72} ${-r * 0.28}z" fill="#fffbe0"/>`;
+  return `<svg viewBox="0 0 92 80"><defs><radialGradient id="chG"><stop offset="0" stop-color="#fff6c8" stop-opacity=".95"/><stop offset=".55" stop-color="#ffd24a" stop-opacity=".45"/><stop offset="1" stop-color="#ffd24a" stop-opacity="0"/></radialGradient></defs>`
+    + `<circle cx="46" cy="34" r="36" fill="url(#chG)"/><ellipse cx="46" cy="75" rx="33" ry="4" fill="rgba(0,0,0,.16)"/>`
+    + `<path d="M15 33L19 13Q46 1 73 13L77 33z" fill="${lid}"/><path d="M20 33L23 17Q46 8 69 17L72 33z" fill="#4a2a14" opacity=".55"/>`
+    + `<path d="M26 14l4 0l1 19h-7zM62 14l4 0l2 19h-7z" fill="${trim}" opacity=".9"/>`
+    + `<path d="M16 28h60v10H16z" fill="#fff1a8"/><circle cx="33" cy="30" r="5" fill="#ffd84a"/><circle cx="44" cy="27" r="5.5" fill="#ffe27a"/><circle cx="56" cy="30" r="5" fill="#ffd84a"/><path d="M50 18l5 7l-5 7l-5-7z" fill="${g ? '#ff5a7a' : '#6ad8ff'}"/>`
+    + `<path d="M12 37h68l-4 33a4 4 0 0 1-4 3.500H20a4 4 0 0 1-4-3.500z" fill="${body}"/><path d="M14.500 52h63l-1.200 10H15.700z" fill="${shade}"/>`
+    + `<path d="M23 37h9l-.800 36.500h-7.200zM60 37h9l-1 36.500h-7.200z" fill="${trim}"/><rect x="9.500" y="33.500" width="73" height="6.500" rx="2.500" fill="${g ? '#7a4a10' : '#3e2414'}"/>`
+    + `<rect x="39.500" y="36" width="13" height="15" rx="3" fill="${trim}"/><circle cx="46" cy="42" r="2.300" fill="#4a2a14"/><rect x="45" y="42" width="2" height="5.500" rx="1" fill="#4a2a14"/>`
+    + star(13, 14, 6) + star(80, 20, 4.5) + star(70, 5, 3.5) + `</svg>`;
+};
 const KEY_SVG = '<svg viewBox="0 0 92 80"><circle cx="28" cy="40" r="18" fill="none" stroke="#f2b632" stroke-width="9"/><rect x="42" y="35" width="40" height="10" rx="4" fill="#f2b632"/><rect x="66" y="43" width="7" height="14" rx="2" fill="#f2b632"/><rect x="76" y="43" width="6" height="10" rx="2" fill="#f2b632"/></svg>';
 const STONE_SVG = '<svg viewBox="0 0 92 80"><circle cx="46" cy="42" r="30" fill="rgba(255,80,110,.2)"/><path d="M46 66C20 48 22 22 36 20c6-1 10 4 10 8 0-4 4-9 10-8 14 2 16 28-10 46z" fill="#ff4a6a"/><circle cx="38" cy="32" r="4" fill="#fff" opacity=".7"/></svg>';
 
@@ -482,6 +497,11 @@ function closePop() {
   const cb = S.popCb;
   S.popCb = null;
   if (cb) cb();
+}
+// Show a popup after a beat, so what set it off (a chest lid lifting) is seen first.
+function popupSoon(delay, ...args) {
+  const go = () => { if (S.mode === 'play') popup(...args); else later(0.25, go); };
+  later(delay, go);
 }
 function later(t, f) {
   timers.push({ t, f });
@@ -567,7 +587,8 @@ function hitEnemy(e, d, ax, ay, kb, o = {}) {
     e.dead = true;
     e.dieT = 0.32;
     e.hop = 0;
-    e.resp = e.minion ? 1e9 : 45;
+    // Calmed creatures stay calm for a good while, and never come back while you are close.
+    e.resp = e.minion ? 1e9 : easy() ? 420 : 300;
     burstW(e.x, e.y, 18, '#fff6c8', 12, 200);
     burstW(e.x, e.y, 18, Wd.REG[1 + Math.min(4, e.tier)]?.leaf || '#ffd76a', 6, 140, 'st');
     part({ wx: e.x, wy: e.y, h: 0.12, life: 0.4, max: 0.4, s: 46 * (e.sc || 1), col: '#fff6c8', k: 'r' });
@@ -922,6 +943,7 @@ function cue(s, at, key, fn) {
 function applySummon(s) {
   const L = lead();
   r3d.state.shake = s.f.id === 'scott' ? 28 : 14;
+  S.flash = Math.max(S.flash, 0.4);
   if (s.special === 'log') {
     S.logGone = true;
     burstW(Wd.HEDGE_X, Wd.LOG_Y, 20, '#a8743e', 36, 320);
@@ -1303,6 +1325,26 @@ function updBoss(dt) {
   }
 }
 
+// Chests and memories stay shut while a fight is on: any creature that is awake
+// and close, or simply standing next to the thing, has to be calmed first.
+const ENGAGED = { chase: 1, wind: 1, strike: 1, recover: 1, stun: 1, flip: 1 };
+function foesNear(x, y) {
+  if (B && B.active && !B.beaten) return true;
+  const L = lead();
+  for (const e of enemies) {
+    if (e.dead) continue;
+    const dL = dist(e.x, e.y, L.x, L.y);
+    if (ENGAGED[e.st] && dL < 620) return true;
+    if (dL < 300 || dist(e.x, e.y, x, y) < 300) return true;
+  }
+  return false;
+}
+function lockedByFoes(x, y) {
+  if (!foesNear(x, y)) return false;
+  if (S.msgCd <= 0) { toast('Calm the creatures nearby first.'); S.msgCd = 5; }
+  return true;
+}
+
 // ---------- Story Triggers ----------
 function storyTriggers(dt) {
   const L = lead();
@@ -1329,6 +1371,7 @@ function storyTriggers(dt) {
 
   for (const m of Wd.MEMS) {
     if (!S.mems.includes(m.id) && dist(L.x, L.y, m.x, m.y) < 55 && !S.cut) {
+      if (lockedByFoes(m.x, m.y)) break;
       collectMemory(m);
       return;
     }
@@ -1466,8 +1509,9 @@ function openChest(c) {
     r3d.state.shake = 6;
     burstW(c.x, c.y, 30, '#ffd24a', 26, 250, 'st');
     save();
-    popup(CHEST_SVG(true), 'Golden chest ' + S.nG + ' of 10', r[0], r[1], 'Amazing!', () => {
-      if (S.nG === 10) toast('Every golden chest found! True treasure hunters!');
+    const nG = S.nG;
+    popupSoon(0.95, CHEST_SVG(true), 'Golden chest ' + nG + ' of 10', r[0], r[1], 'Amazing!', () => {
+      if (nG === 10) toast('Every golden chest found! True treasure hunters!');
     });
   } else {
     const r = WOOD_R[S.woodOrder[Math.min(S.nW++, S.woodOrder.length - 1)]];
@@ -1477,7 +1521,7 @@ function openChest(c) {
     SFX.chest();
     burstW(c.x, c.y, 30, '#ffe27a', 18, 200, 'st');
     save();
-    popup(CHEST_SVG(false), 'Treasure chest ' + S.nW + ' of 14', 'You found ' + r[0].replace('{kid}', S.kid) + '!', r[1].replace(/\{kid\}/g, S.kid), 'Awesome!');
+    popupSoon(0.95, CHEST_SVG(false), 'Treasure chest ' + S.nW + ' of 14', 'You found ' + r[0].replace('{kid}', S.kid) + '!', r[1].replace(/\{kid\}/g, S.kid), 'Awesome!');
   }
 }
 function autoOutfit() {
@@ -1956,7 +2000,11 @@ function update(dt) {
 
   for (const c of chests) {
     if (c.open || (c.gold && !goldOk())) continue;
-    if (dist(L.x, L.y, c.x, c.y) < 52) { openChest(c); return; }
+    if (dist(L.x, L.y, c.x, c.y) < 52) {
+      if (lockedByFoes(c.x, c.y)) break;
+      openChest(c);
+      return;
+    }
   }
   for (const p of pickups) {
     p.t += dt;
@@ -2036,7 +2084,7 @@ function update(dt) {
     if (e.dead) {
       e.dieT = Math.max(0, (e.dieT || 0) - dt);
       e.resp -= dt;
-      if (e.resp <= 0 && dist(L.x, L.y, e.hx, e.hy) > 900) {
+      if (e.resp <= 0 && dist(L.x, L.y, e.hx, e.hy) > 1500) {
         Object.assign(e, { dead: false, hp: e.max, x: e.hx, y: e.hy, st: 'idle', stT: 0, bornT: 0.35, poise: 0, alt: 1, hop: 0, cd: 1 });
       }
       continue;
@@ -2457,7 +2505,7 @@ function drawHUD(dt) {
   }
 
   if (S.mode === 'summon' && summon) {
-    drawSummonOverlay(ctx, view, summon, isTouch);
+    drawSummonOverlay(ctx, view, summon, isTouch, r3d.projectToScreen(summon.tx, summon.ty, summon.tgtBoss ? 2 : 1.1));
     return;
   }
   if (S.mode === 'title' || S.pro) return;
@@ -2736,6 +2784,7 @@ function frame(now) {
     const tb = S.mode === 'play' ? 'grid' : 'none';
     if (tbtns.style.display !== tb) tbtns.style.display = tb;
 
+    summons3d.update(!S.pro && summon ? summon : null, S.mode === 'pause' ? 0 : rdt, Wd);
     if (S.pro) {
       const doneWarp = cine3d.updatePrologue(S.pro, S, dt);
       if (doneWarp) endPrologue();
@@ -2802,7 +2851,8 @@ if (location.hash === '#debug') {
   window.__G = {
     S, heroes, get B() { return B; }, get KB() { return KB; }, get BB() { return BB; },
     chests, dog, get enemies() { return enemies; }, get Wd() { return Wd; },
-    r3d, callFriend, save, loadWorld, hitBoss, rebuildUp, toast, endPrologue, askHelp
+    r3d, callFriend, save, loadWorld, hitBoss, rebuildUp, toast, endPrologue, askHelp,
+    startSummon, FRIENDS, get summon() { return summon; }
   };
 }
 requestAnimationFrame(frame);
