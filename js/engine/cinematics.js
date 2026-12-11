@@ -302,8 +302,10 @@ export function createCinematics3D(r3d) {
     const mom = createPersonRig(THREE, PEOPLE.mom, 'hanger', { plain: true });
     mom.root.position.set(-2.1, 0, -0.65);
 
+    // Sitting on the cushion, not standing on it: hips at cushion height.
     const dad = createPersonRig(THREE, PEOPLE.dad, 'none', { plain: true });
-    dad.root.position.set(3.05, 0.34, -1.26);
+    dad.root.position.set(3.12, 0.22, -1.42);
+    dad.root.rotation.y = -0.22;
 
     const kid = createPersonRig(THREE, PEOPLE.kid, 'toysword', { plain: true });
     kid.root.position.set(-0.45, 0, 1.35);
@@ -312,6 +314,23 @@ export function createCinematics3D(r3d) {
     dog.root.position.set(0.95, 0, 1.4);
 
     g.add(mom.root, dad.root, kid.root, dog.root);
+
+    // Leaves that blow in when the back door swings open.
+    const leafM = new THREE.MeshBasicMaterial({ color: 0xd88a3a, side: THREE.DoubleSide });
+    const leafM2 = new THREE.MeshBasicMaterial({ color: 0x9ac45a, side: THREE.DoubleSide });
+    const leaves = [];
+    for (let i = 0; i < 12; i++) {
+      const lf = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.1), i % 3 ? leafM : leafM2);
+      lf.visible = false;
+      g.add(lf);
+      leaves.push({ m: lf, a: i * 0.53, sp: 0.7 + (i % 5) * 0.14, side: ((i * 7) % 11) / 11 - 0.5 });
+    }
+    // Dad's phone, tucked into the laundry basket under the towels, for the homecoming.
+    const tablePhone = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.03, 0.3), mat(0x1a1c22, { r: 0.3 }));
+    tablePhone.position.set(-3.3, 1.02, -0.6);
+    tablePhone.rotation.set(0.5, 0.4, 0.2);
+    tablePhone.visible = false;
+    g.add(tablePhone);
 
     // Calibrated Warm Interior Morning Lighting (NO whiteout!)
     const hemi = new THREE.HemisphereLight(0xffe8cc, 0x4d3526, 0.48);
@@ -326,7 +345,7 @@ export function createCinematics3D(r3d) {
     g.add(hemi, winKey);
 
     prologueGroup.add(g);
-    refs = { mom, dad, kid, dog, doorPivot };
+    refs = { mom, dad, kid, dog, doorPivot, leaves, tablePhone };
     curScene = 'kitchen';
   }
 
@@ -463,16 +482,44 @@ export function createCinematics3D(r3d) {
       scene.fog.density = 0;
       camera.fov = 42;
       camera.updateProjectionMatrix();
-      camera.position.set(0, 4.3, 10.6);
-      camera.lookAt(0, 1.2, -1.0);
-
       const dT = cue('door');
       const sT = cue('shake');
+      // A slow push-in, a little breathing sway, and a turn toward the door when it opens.
+      const push = Math.min(1, t / 40);
+      const look = dT >= 0 ? Math.min(1, dT / 1.2) : 0;
+      camera.position.set(Math.sin(t * 0.25) * 0.25 - look * 1.2, 4.3 - push * 0.35, 10.6 - push * 1.4);
+      camera.lookAt(-look * 2.6, 1.2, -1.0 - look * 1.4);
       refs.doorPivot.rotation.y = dT >= 0 ? -Math.min(1.45, dT * 4) : 0;
+      refs.tablePhone.visible = !!P.epi;
 
-      refs.mom.update({ mv: 0, w: 0, atk: 0, dir: [0.25, 0.96] }, false, 0, 0, t);
-      refs.dad.update({ mv: 0, w: 0, atk: 0, seated: true, phone: !P.epi ? 1 : 0, dir: [-0.28, 0.96] }, false, 0, 0, t);
-      refs.kid.update({ mv: 0, w: 0, atk: 0, dir: [0.45, 0.89] }, false, 0, 0, t);
+      if (P.epi) {
+        // Home again: everyone on and around the couch, the phone peeking out of the laundry basket.
+        refs.mom.root.position.set(1.6, 0, -0.55);
+        refs.kid.root.position.set(2.35, 0, -0.2);
+        refs.mom.update({ mv: 0, w: 0, atk: 0, dir: [0.6, -0.8] }, false, 0, 0, t);
+        refs.kid.update({ mv: 0, w: 0, atk: 0, dir: [0.4, -0.9], pose: Math.sin(t * 1.3) > 0.6 ? 'raise' : null }, false, 0, 0, t);
+        refs.dad.update({ mv: 0, w: 0, atk: 0, seated: true, phone: 0, dir: [-0.6, 0.8] }, false, 0, 0, t);
+        refs.dog.root.visible = true;
+        refs.dog.root.position.set(2.0, 0, 0.45);
+        refs.dog.update(t * 6, false, Math.abs(Math.sin(t * 4)) * 1.5, t, -2.6, 1);
+        for (const lf of refs.leaves) lf.m.visible = false;
+        return false;
+      }
+
+      const gT = cue('glance'), mT = cue('momturn'), bT = cue('back'), rT = cue('rawr');
+      const momFace = mT >= 0 && (bT < 0 || bT < mT);
+      refs.mom.update({ mv: 0, w: 0, atk: 0, dir: momFace ? [0.6, 0.8] : [-0.25, -0.97], pose: momFace ? null : 'stir' }, false, 0, 0, t);
+      const glancing = gT >= 0 && gT < 1.6;
+      refs.dad.update({ mv: 0, w: 0, atk: 0, seated: true, phone: glancing ? 0 : 1, dir: glancing ? [-0.75, 0.66] : [-0.28, 0.96] }, false, 0, 0, t);
+      const kidPose = rT >= 0 && rT < 2.5 ? 'raise' : sT >= 0 && sT < 2.2 ? 'point' : null;
+      refs.kid.update({ mv: 0, w: 0, atk: 0, dir: kidPose === 'point' ? [0.9, 0.2] : [0.45, 0.89], pose: kidPose }, false, 0, 0, t);
+      for (const lf of refs.leaves) {
+        lf.m.visible = dT >= 0;
+        if (!lf.m.visible) continue;
+        const k = ((dT * lf.sp + lf.a) % 2.2) / 2.2;
+        lf.m.position.set(-4.8 + k * 6 + Math.sin(k * 9 + lf.a) * 0.3, 2.4 - k * 2.2 + Math.sin(k * 14) * 0.2, -4.2 + k * 4.5 + lf.side * 2);
+        lf.m.rotation.set(k * 9 + lf.a, k * 7, lf.a);
+      }
 
       if (dT < 0) {
         const shakeX = sT >= 0 && sT < 1.1 ? Math.sin(sT * 46) * 0.08 : 0;
@@ -719,8 +766,8 @@ export function drawSummonOverlay(ctx, view, summon, isTouch, scr) {
     const ra = clamp((t - d.hit - 0.5) / 0.4, 0, 1) * a, rise = (1 - ease((t - d.hit - 0.5) / 0.6)) * 18;
     ctx.save();
     ctx.globalAlpha = ra;
-    if (summon.tgtBoss) txt('-25% BOSS HP', tx, clamp(ty - 150, H * 0.2, H * 0.6) + rise, Math.min(44, W / 12), '#ffe27a', 'center', 700, 8);
-    txt('+3 HEARTS', W / 2, H * 0.9 - (narrow ? 96 : 112) + rise, Math.min(26, W / 18), '#ff9aaa');
+    if (summon.tgtBoss) txt(summon.bossPct > 0 ? '-' + summon.bossPct + '% BOSS HP' : 'IT WON\'T BUDGE... YET', tx, clamp(ty - 150, H * 0.2, H * 0.6) + rise, Math.min(44, W / 12), '#ffe27a', 'center', 700, 8);
+    txt('+2 HEARTS', W / 2, H * 0.9 - (narrow ? 96 : 112) + rise, Math.min(26, W / 18), '#ff9aaa');
     ctx.restore();
   }
 

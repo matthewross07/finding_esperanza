@@ -6,11 +6,19 @@
 <title>Finding Esperanza</title>
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet, noimageindex">
 <meta name="googlebot" content="noindex, nofollow">
-<meta name="claude:search" content="A cozy retro procedural 3D adventure game for families, played in the browser. A mom, dad and their kid follow their red merle mini Australian Shepherd through a sculpted low-poly storybook forest, fighting silly creatures together, opening hidden treasure chests, calling four friends for special attacks, and facing a level 99 tree guardian at a castle.">
+<meta name="claude:search" content="A cozy retro procedural 3D adventure game for families, played in the browser. A mom, dad and their kid follow their red merle mini Australian Shepherd through a sculpted low-poly storybook forest, fighting silly creatures together, opening hidden treasure chests and calling four friends for special attacks, across a forest, snowy mountains and a city.">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/ui.css">
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+// The 3D engine comes from the internet. If it could not load, say so plainly instead of showing a blank page.
+addEventListener('DOMContentLoaded', () => {
+  if (window.THREE) return;
+  const c = document.querySelector('#title .card');
+  c.innerHTML = '<p class="kick">Finding Esperanza</p><h1>No connection</h1><p>The game needs the internet to load its 3D engine. Check the connection, then reload the page.</p><button class="big" onclick="location.reload()">Reload</button>';
+});
+</script>
 </head>
 <body>
 <canvas id="cv3d"></canvas>
@@ -36,7 +44,7 @@
       <button id="bCont" class="big" hidden>Continue</button>
       <button id="bNew" class="big">New adventure</button>
     </div>
-    <p class="keys" id="keyHint">Move: arrows or WASD · Attack: Space (third swing is a finisher) · Roll: Shift · Switch leader: Tab · Call a friend: F · Rotate view: Q / E · Pause: Esc</p>
+    <p class="keys" id="keyHint">Move: arrows or WASD · Attack: Space (third swing is a finisher) · Roll: Shift · Switch leader: Tab or X · Call a friend: F · Turn the view: Q / E · Pause: Esc · Game controllers work too</p>
   </div>
 </div>
 
@@ -67,11 +75,14 @@
     <div class="col">
       <button class="big" id="bRes">Keep playing</button>
       <button class="big alt" id="bJournal">Family Journal</button>
+      <button class="big alt" id="bTravel" hidden>Travel to another land</button>
+      <button class="big alt" id="bLog">Story so far</button>
+      <button class="big alt" id="bCtl">Controls</button>
+      <button class="big alt" id="bComfort">Comfort and sound</button>
       <button class="big alt" id="bOutfit" hidden>Outfit</button>
       <button class="big alt" id="bDiff">Difficulty: Easy</button>
       <button class="big alt" id="bQual">Graphics: Retro Micro 3D</button>
       <button class="big alt" id="bMood">Lighting: Auto</button>
-      <button class="big alt" id="bSnd">Sound: on</button>
       <button class="big alt" id="bQuit">Back to title</button>
     </div>
     <p class="keys">Progress saves at every campfire, chest and boss.</p>
@@ -80,10 +91,39 @@
 
 <div id="journal" class="ov">
   <div class="card">
-    <p class="kick">What the road has shown us</p>
-    <h2>Family Journal</h2>
+    <p class="kick" id="jKick">What the road has shown us</p>
+    <h2 id="jTitle">Family Journal</h2>
     <ul id="jList"></ul>
     <button class="big" id="bJClose">Back</button>
+  </div>
+</div>
+
+<div id="comfort" class="ov">
+  <div class="card">
+    <p class="kick">Make it comfy</p>
+    <h2>Comfort and sound</h2>
+    <div class="col">
+      <button class="big alt" id="cShake">Screen shake: Full</button>
+      <button class="big alt" id="cFlash">Flashes: Full</button>
+      <button class="big alt" id="cText">Text size: Normal</button>
+      <button class="big alt" id="cMusic">Music: 100%</button>
+      <button class="big alt" id="cSfx">Sound effects: 100%</button>
+      <button class="big alt" id="bSnd">Sound: on</button>
+      <button class="big" id="cBack">Back</button>
+    </div>
+  </div>
+</div>
+
+<div id="travel" class="ov">
+  <div class="card">
+    <p class="kick">Esper's light remembers the way</p>
+    <h2>Travel to another land</h2>
+    <div class="col">
+      <button class="big alt" id="tr1">Chapter 1 · The Whispering Wood</button>
+      <button class="big alt" id="tr2">Chapter 2 · The Snowy Mountains</button>
+      <button class="big alt" id="tr3">Chapter 3 · The City</button>
+      <button class="big" id="trBack">Back</button>
+    </div>
   </div>
 </div>
 
@@ -96,7 +136,7 @@
     <p style="font-weight:600" id="endNext" hidden></p>
     <button class="big" id="bNext" hidden>On to Chapter 2</button>
     <button class="big alt" id="bKeep">Keep exploring</button>
-    <p class="keys">Golden chests, hidden memories and one very old door are still waiting in the Whispering Wood.</p>
+    <p class="keys" id="endKeys">Golden chests and hidden memories are still out there. Travel between lands from the pause menu.</p>
   </div>
 </div>
 

@@ -1,5 +1,7 @@
 // High-craft InstancedMesh flora/trees/rocks + canvas-textured paw prints + lantern-lit Royal Bridge & landmarks.
 import { SCALE, to3X, to3Z } from './renderer3d.js';
+import { buildExtraProps, isExtraTree, EXTRA_SMALLS } from './propsExtra.js';
+import { seeThrough } from './seethrough.js';
 
 const TREE_PALETTES = {
   round:   [0x4fae6c, 0x63c076, 0x80d282],
@@ -85,13 +87,14 @@ export function buildWorldProps3D(r3d, W) {
   const topiaryTrees = [];
 
   for (const t of W.trees) {
+    if (isExtraTree(t.type)) continue;
     if (t.type === 'pine') pineTrees.push(t);
     else if (t.type === 'tall') tallTrees.push(t);
     else if (t.type === 'topiary') topiaryTrees.push(t);
     else roundTrees.push(t);
   }
 
-  const trunkMat = new THREE.MeshStandardMaterial({ color: 0x4f3522, roughness: 0.94, flatShading: !isPBR });
+  const trunkMat = seeThrough(new THREE.MeshStandardMaterial({ color: 0x4f3522, roughness: 0.94, flatShading: !isPBR }));
 
   // Alpine Pines: 8-sided flared trunk + 4 sculpted overlapping cone tiers
   if (pineTrees.length) {
@@ -106,7 +109,7 @@ export function buildWorldProps3D(r3d, W) {
     const c4 = new THREE.ConeGeometry(0.4, 0.95, 8);
     c4.translate(0, 3.36, 0);
 
-    const fMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86, flatShading: true });
+    const fMat = seeThrough(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86, flatShading: true }));
     const imT = new THREE.InstancedMesh(tGeo, trunkMat, pineTrees.length);
     const im1 = new THREE.InstancedMesh(c1, fMat, pineTrees.length);
     const im2 = new THREE.InstancedMesh(c2, fMat, pineTrees.length);
@@ -157,7 +160,7 @@ export function buildWorldProps3D(r3d, W) {
     const p4 = new THREE.IcosahedronGeometry(0.56, 1); p4.translate(0.12, 2.48, 0.28);
     const p5 = new THREE.IcosahedronGeometry(0.54, 1); p5.translate(-0.18, 2.42, -0.32);
 
-    const crMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86, flatShading: true });
+    const crMat = seeThrough(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86, flatShading: true }));
     const imT = new THREE.InstancedMesh(tGeo, trunkMat, roundTrees.length);
     const imB = new THREE.InstancedMesh(brGeo, trunkMat, roundTrees.length);
     const puffs = [p1, p2, p3, p4, p5].map(g => new THREE.InstancedMesh(g, crMat, roundTrees.length));
@@ -199,7 +202,7 @@ export function buildWorldProps3D(r3d, W) {
     const cr1 = new THREE.IcosahedronGeometry(0.95, 1); cr1.translate(0, 3.05, 0);
     const cr2 = new THREE.IcosahedronGeometry(0.72, 1); cr2.translate(0.45, 2.85, 0.25);
     const cr3 = new THREE.IcosahedronGeometry(0.72, 1); cr3.translate(-0.42, 2.9, -0.2);
-    const crMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86, flatShading: true });
+    const crMat = seeThrough(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.86, flatShading: true }));
     const imT = new THREE.InstancedMesh(tGeo, trunkMat, tallTrees.length);
     const im1 = new THREE.InstancedMesh(cr1, crMat, tallTrees.length);
     const im2 = new THREE.InstancedMesh(cr2, crMat, tallTrees.length);
@@ -233,7 +236,7 @@ export function buildWorldProps3D(r3d, W) {
     const s1 = new THREE.IcosahedronGeometry(0.68, 1); s1.translate(0, 1.3, 0);
     const s2 = new THREE.IcosahedronGeometry(0.46, 1); s2.translate(0, 2.15, 0);
     const potMat = new THREE.MeshStandardMaterial({ color: 0x9c6540, roughness: 0.9, flatShading: true });
-    const leafMat = new THREE.MeshStandardMaterial({ color: 0x3b7034, roughness: 0.85, flatShading: true });
+    const leafMat = seeThrough(new THREE.MeshStandardMaterial({ color: 0x3b7034, roughness: 0.85, flatShading: true }));
     const imP = new THREE.InstancedMesh(potGeo, potMat, topiaryTrees.length);
     const im1 = new THREE.InstancedMesh(s1, leafMat, topiaryTrees.length);
     const im2 = new THREE.InstancedMesh(s2, leafMat, topiaryTrees.length);
@@ -256,7 +259,7 @@ export function buildWorldProps3D(r3d, W) {
 
   // ---------- 2. Upgraded Boulders, Bushes, 5-Petal Wildflowers, Grass Tufts & Toadstools ----------
   const buckets = { grass: [], flower: [], bush: [], rock: [], shroom: [], shroomP: [], fern: [], reed: [], leaves: [] };
-  for (const s of W.smalls) (buckets[s.k] || buckets.leaves).push(s);
+  for (const s of W.smalls) if (!EXTRA_SMALLS.has(s.k)) (buckets[s.k] || buckets.leaves).push(s);
 
   if (buckets.rock.length) {
     const rGeo = perturbRockGeometry(new THREE.IcosahedronGeometry(0.36, 1));
@@ -460,7 +463,7 @@ export function buildWorldProps3D(r3d, W) {
   if (W.hedge.length) {
     const hGeo = new THREE.IcosahedronGeometry(0.85, 1);
     hGeo.translate(0, 0.55, 0);
-    const hMat = new THREE.MeshStandardMaterial({ color: 0x2f5a22, roughness: 0.92, flatShading: true });
+    const hMat = seeThrough(new THREE.MeshStandardMaterial({ color: 0x2f5a22, roughness: 0.92, flatShading: true }));
     const im = new THREE.InstancedMesh(hGeo, hMat, W.hedge.length);
     W.hedge.forEach((h, i) => {
       dummy.position.set(to3X(h.x), hAt(h.x, h.y) - 0.05, to3Z(h.y));
@@ -503,7 +506,7 @@ export function buildWorldProps3D(r3d, W) {
 
   // ---------- 4. Lantern-Lit Royal Bridge over Misty Creek ----------
   const bridgeLanterns = [];
-  {
+  if (W.BRIDGE) {
     const bx = to3X(W.BRIDGE.x);
     const bz = to3Z(W.BRIDGE.y);
     const bridgeGroup = new THREE.Group();
@@ -565,8 +568,17 @@ export function buildWorldProps3D(r3d, W) {
     const y = hAt(c.x, c.y);
     g.position.set(to3X(c.x), y, to3Z(c.y));
 
-    const stMat = new THREE.MeshStandardMaterial({ color: 0x6f737a, roughness: 0.94, flatShading: true });
-    for (let i = 0; i < 8; i++) {
+    if (W.CH === 3) {
+      // In the city the warm place is a fire barrel with a bench beside it.
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.38, 0.9, 10), new THREE.MeshStandardMaterial({ color: 0x8a4a2c, roughness: 0.7, metalness: 0.3, flatShading: true }));
+      barrel.position.y = 0.45;
+      const bench = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.12, 0.5), new THREE.MeshStandardMaterial({ color: 0x8a6a48, flatShading: true }));
+      bench.position.set(0, 0.45, -1.1);
+      for (const s of [-0.75, 0.75]) { const leg = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.45, 0.45), new THREE.MeshStandardMaterial({ color: 0x2c2c3a })); leg.position.set(s, 0.22, -1.1); g.add(leg); }
+      g.add(barrel, bench);
+    }
+    const stMat = new THREE.MeshStandardMaterial({ color: W.CH === 2 ? 0x8a94a8 : 0x6f737a, roughness: 0.94, flatShading: true });
+    for (let i = 0; i < (W.CH === 3 ? 0 : 8); i++) {
       const a = (i / 8) * Math.PI * 2;
       const st = new THREE.Mesh(new THREE.DodecahedronGeometry(0.17, 0), stMat);
       st.position.set(Math.cos(a) * 0.56, 0.08, Math.sin(a) * 0.56);
@@ -576,7 +588,7 @@ export function buildWorldProps3D(r3d, W) {
     }
 
     const logMat = new THREE.MeshStandardMaterial({ color: 0x5c361a, roughness: 0.92, flatShading: true });
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < (W.CH === 3 ? 0 : 2); i++) {
       const lg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.09, 0.9, 6), logMat);
       lg.rotation.z = Math.PI / 2;
       lg.rotation.y = i === 0 ? 0.5 : -0.5;
@@ -585,9 +597,9 @@ export function buildWorldProps3D(r3d, W) {
     }
 
     const fOut = new THREE.Mesh(new THREE.ConeGeometry(0.28, 0.74, 6), new THREE.MeshBasicMaterial({ color: 0xff7b1f }));
-    fOut.position.y = 0.38;
+    fOut.position.y = W.CH === 3 ? 1.15 : 0.38;
     const fIn = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.46, 6), new THREE.MeshBasicMaterial({ color: 0xffdc5e }));
-    fIn.position.y = 0.28;
+    fIn.position.y = W.CH === 3 ? 1.05 : 0.28;
     g.add(fOut, fIn);
 
     const glowRing = new THREE.Mesh(
@@ -763,7 +775,7 @@ export function buildWorldProps3D(r3d, W) {
 
   // ---------- 9. Cabin (Fern Hollow) ----------
   let cabinSmoke = null;
-  {
+  if (W.CABIN) {
     const { x0, y0, x1, y1 } = W.CABIN;
     const mx = (x0 + x1) * 0.5, my = (y0 + y1) * 0.5;
     const cy = hAt(mx, my);
@@ -829,7 +841,7 @@ export function buildWorldProps3D(r3d, W) {
 
   // ---------- 10. Log, Castle Wall, Gate, Castle, Fountain, Portal, Secret Door, Lanterns ----------
   let logMesh = null;
-  {
+  if (W.LOG_Y != null) {
     const lg = new THREE.Group();
     const ly = hAt(W.HEDGE_X, W.LOG_Y);
     lg.position.set(to3X(W.HEDGE_X), ly + 0.55, to3Z(W.LOG_Y));
@@ -842,7 +854,7 @@ export function buildWorldProps3D(r3d, W) {
   }
 
   let gateMesh = null;
-  {
+  if (W.CASTLE) {
     const wallMat = new THREE.MeshStandardMaterial({ color: 0xd9cfba, roughness: 0.9, flatShading: true });
     const roofMat = new THREE.MeshStandardMaterial({ color: 0xc23c32, roughness: 0.75, flatShading: true });
     const wyTop = hAt(W.WALL_X0, 1000);
@@ -874,7 +886,7 @@ export function buildWorldProps3D(r3d, W) {
     worldGroup.add(gateMesh);
   }
 
-  {
+  if (W.CASTLE) {
     const { x0, y0, x1, y1 } = W.CASTLE;
     const mx = (x0 + x1) * 0.5, my = (y0 + y1) * 0.5;
     const cy = hAt(mx, my);
@@ -922,7 +934,7 @@ export function buildWorldProps3D(r3d, W) {
   }
 
   // Courtyard Fountain
-  {
+  if (W.FOUNT) {
     const fg = new THREE.Group();
     const fy = hAt(W.FOUNT.x, W.FOUNT.y);
     fg.position.set(to3X(W.FOUNT.x), fy, to3Z(W.FOUNT.y));
@@ -956,7 +968,7 @@ export function buildWorldProps3D(r3d, W) {
   }
 
   const doorSockets = [];
-  {
+  if (W.DOOR) {
     const dg = new THREE.Group();
     const dy = hAt(W.DOOR.x, W.DOOR.y);
     dg.position.set(to3X(W.DOOR.x), dy, to3Z(W.DOOR.y));
@@ -1153,7 +1165,7 @@ export function buildWorldProps3D(r3d, W) {
       }
     }
 
-    {
+    if (W.DOOR) {
       const dx = to3X(W.DOOR.x) - camWx, dz = to3Z(W.DOOR.y) - camWz;
       const d2 = dx * dx + dz * dz;
       if (d2 < 38 * 38) {
@@ -1161,9 +1173,12 @@ export function buildWorldProps3D(r3d, W) {
       }
     }
 
+    extra.update(t, S, camWx, camWz, lights);
     lights.sort((a, b) => a.d2 - b.d2);
     return lights.slice(0, 4);
   }
+
+  const extra = buildExtraProps(r3d, W);
 
   // ---------- Clearings ----------
   // A summon needs a stage: trees on the spot, and between it and the camera,

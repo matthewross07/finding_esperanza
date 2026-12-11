@@ -3,6 +3,9 @@
 const TAU = Math.PI * 2;
 let AC = null;
 let master = null;
+// Separate levels for music and for everything else (effects and ambience), set from the pause menu.
+let sfxBus = null, musBus = null;
+const vol = { music: 1, sfx: 1 };
 let audioRng = Math.random;
 
 export const audio = { muted: false };
@@ -20,6 +23,9 @@ export function initAudio() {
         master = AC.createGain();
         master.gain.value = audio.muted ? 0 : 0.55;
         master.connect(AC.destination);
+        sfxBus = AC.createGain();
+        sfxBus.gain.value = vol.sfx;
+        sfxBus.connect(master);
       }
     } catch (_) {
       AC = null;
@@ -28,6 +34,14 @@ export function initAudio() {
   if (AC && AC.state === 'suspended') {
     AC.resume().catch(() => {});
   }
+}
+
+export function setVolumes(v) {
+  if (v.music != null) vol.music = v.music;
+  if (v.sfx != null) vol.sfx = v.sfx;
+  if (!AC) return;
+  if (sfxBus) sfxBus.gain.setTargetAtTime(vol.sfx, AC.currentTime, 0.05);
+  if (musBus) musBus.gain.setTargetAtTime(vol.music, AC.currentTime, 0.05);
 }
 
 export function setMuted(m) {
@@ -54,7 +68,7 @@ function toneAt(f, t, dur, type, vol, slide) {
   g.gain.exponentialRampToValueAtTime(Math.max(0.0002, vol), t + 0.012);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(g);
-  g.connect(master);
+  g.connect(sfxBus || master);
   o.start(t);
   o.stop(t + dur + 0.05);
 }
@@ -112,7 +126,7 @@ export function whoosh(dur, f0, f1, vol, q, d) {
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   src.connect(f);
   f.connect(g);
-  g.connect(master);
+  g.connect(sfxBus || master);
   src.start(t, Math.random() * 0.5);
   src.stop(t + dur + 0.05);
 }
@@ -252,7 +266,8 @@ function musInit() {
   warmLP.Q.value = 0.45;
 
   const mg = AC.createGain();
-  mg.gain.value = 1;
+  mg.gain.value = vol.music;
+  musBus = mg;
   rev.connect(comp);
   comp.connect(warmLP);
   warmLP.connect(mg);
@@ -666,7 +681,7 @@ function ambInit() {
 
   const ambGain = AC.createGain();
   ambGain.gain.value = 0.0001;
-  ambGain.connect(master);
+  ambGain.connect(sfxBus || master);
 
   // 1. Forest/alpine/wind pink noise bed modulated by slow breeze LFO
   const windSrc = AC.createBufferSource();

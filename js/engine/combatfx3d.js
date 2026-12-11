@@ -78,7 +78,9 @@ export function createCombatFX3D(r3d) {
           float rim = smoothstep(0.89, 0.97, r);
           float sweepRing = smoothstep(0.055, 0.0, abs(r - uProgress)) * step(0.02, uProgress);
           float fill = step(r, uProgress) * 0.28;
-          float base = 0.12;
+          // Diagonal stripes: danger reads by pattern as well as colour.
+          float hatch = step(0.5, fract((vUv.x + vUv.y) * 4.0)) * 0.16;
+          float base = 0.1 + hatch;
           float alpha = clamp(base + fill + rim * 0.85 + sweepRing * 0.55, 0.0, 0.92);
           vec3 col = mix(uColor, vec3(1.0, 0.94, 0.85), clamp(rim * 0.45 + sweepRing * 0.65, 0.0, 1.0));
           gl_FragColor = vec4(col, alpha);
@@ -111,7 +113,8 @@ export function createCombatFX3D(r3d) {
           float edge = smoothstep(0.41, 0.49, abs(vUv.y - 0.5));
           float front = smoothstep(0.05, 0.0, abs(vUv.x - uProgress)) * step(0.02, uProgress);
           float fill = step(vUv.x, uProgress) * 0.30;
-          float alpha = clamp(0.12 + fill + edge * 0.82 + front * 0.45, 0.0, 0.92);
+          float hatch = step(0.5, fract(vUv.x * 9.0 + vUv.y * 1.5)) * 0.16;
+          float alpha = clamp(0.1 + hatch + fill + edge * 0.82 + front * 0.45, 0.0, 0.92);
           vec3 col = mix(uColor, vec3(1.0, 0.94, 0.85), clamp(edge * 0.42 + front * 0.55, 0.0, 1.0));
           gl_FragColor = vec4(col, alpha);
         }
@@ -314,13 +317,13 @@ export function createCombatFX3D(r3d) {
       state.tele.filter(tl => !tl.done),
       tl => {
         if (tl.type === 'circle') {
-          const m = circleTeleMat(0xff5a6a);
+          const m = circleTeleMat(tl.col ?? 0xff5a6a);
           m._fxOwned = true;
           const mesh = new THREE.Mesh(planeGeo, m);
           mesh.scale.setScalar(tl.r * SCALE);
           return mesh;
         }
-        const m = lineTeleMat(0xff5a6a);
+        const m = lineTeleMat(tl.col ?? 0xff5a6a);
         m._fxOwned = true;
         const mesh = new THREE.Mesh(lineGeo, m);
         mesh.scale.set(tl.len * SCALE, 1, tl.w * SCALE);
@@ -430,6 +433,19 @@ export function createCombatFX3D(r3d) {
           const capMat = new THREE.MeshStandardMaterial({ color: 0x5c381e, roughness: 0.88, flatShading: true });
           capMat._fxOwned = true;
           g.add(new THREE.Mesh(acornNutGeo, nutMat), new THREE.Mesh(acornCapGeo, capMat));
+        } else if (s.kind === 'ping') {
+          // A red notification badge.
+          const mat = new THREE.MeshBasicMaterial({ color: 0xff4a4a });
+          mat._fxOwned = true;
+          const dot = new THREE.MeshBasicMaterial({ color: 0xffffff });
+          dot._fxOwned = true;
+          const b = new THREE.Mesh(orbGeo, mat);
+          b.scale.set(1, 1, 0.45);
+          const d = new THREE.Mesh(orbCoreGeo, dot);
+          d.scale.set(0.35, 0.9, 0.35);
+          d.position.z = 0.09;
+          g.add(b, d);
+          g.userData.face = true;
         } else {
           const col = s.col || 0x76cc5e;
           const outerMat = new THREE.MeshStandardMaterial({ color: col, emissive: col, emissiveIntensity: 0.35, roughness: 0.18, transparent: true, opacity: 0.85 });
@@ -441,8 +457,10 @@ export function createCombatFX3D(r3d) {
         return g;
       },
       (s, g) => {
-        g.position.set(to3X(s.x), hAt(s.x, s.y) + 0.65, to3Z(s.y));
-        g.rotation.y = s.sp || t * 6;
+        let lift = 0.65;
+        if (s.kind === 'lob') { const k = Math.min(1, s.age / s.T); lift = 0.9 + Math.sin(k * Math.PI) * (s.arc || 2.8); }
+        g.position.set(to3X(s.x), hAt(s.x, s.y) + lift, to3Z(s.y));
+        g.rotation.y = g.userData.face ? 0.8 : s.sp || t * 6;
         if (s.kind === 'acorn') g.rotation.z = t * 5;
         g.scale.setScalar((s.r || 12) / 12);
       }

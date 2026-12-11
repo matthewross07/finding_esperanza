@@ -2,15 +2,15 @@
 export const T = {
   // A third item on a line is a cue for the prologue's pictures.
   PRO_KITCHEN: [
-    ["", "Saturday morning. Breakfast burritos. Dad was on his second."],
+    ["", "Saturday morning. Breakfast burritos. Dad was on the couch, on his phone, and on his second burrito."],
     ["KID", "Dad. Dad. Watch this. Lasagna, shake.", "shake"],
     ["Dad", "Mm-hm."],
     ["KID", "You're not watching."],
-    ["Dad", "I'm watching! ...What'd Chester do?"],
+    ["Dad", "I'm watching! ...What'd Chester do?", "glance"],
     ["KID", "She shook. You missed it."],
-    ["Mom", "I saw it. Very good shake, Esperanza."],
-    ["", "Mom went back to the laundry mountain. Dad went back to his phone. {kid} went back to being a knight."],
-    ["KID", "Dog Ross, you're the dragon. Rawr. ...Dog Ross?"],
+    ["Mom", "I saw it. Very good shake, Esperanza.", "momturn"],
+    ["", "Mom went back to the laundry mountain. Dad went back to his phone. {kid} went back to being a knight.", "back"],
+    ["KID", "Dog Ross, you're the dragon. Rawr. ...Dog Ross?", "rawr"],
     ["", "She had four names in that house, and right then nobody was using any of them. The back door had blown open. Esper noticed. Nobody else did.", "door"],
   ],
   PRO_YARD: [
@@ -32,7 +32,7 @@ export const T = {
     ["Mom", "Hold hands. All of us. Together."],
   ],
   PRO_WAKE: touch => [
-    ["", "They tumbled out onto soft grass, under very tall trees."],
+    ["", "They tumbled out onto soft grass, at the edge of a very old wood."],
     ["KID", "Whoa. Mom. Your hanger."],
     ["", "Mom had carried a coat hanger the whole way without noticing. Now it was a slim silver wand, with a little star of light at the tip."],
     ["Mom", "...Huh. It still has the hook."],
@@ -47,8 +47,8 @@ export const T = {
     ["", "They had cloaks, too. Nobody remembered putting them on."],
     ["", "Somewhere ahead, a bark echoed through the trees."],
     ["Dad", "Right. Paw prints. Let's go get our girl."],
-    ["Tip", touch ? "Drag on the left side to walk. Tap Attack to fight, Dash to zoom, Switch to change who leads." : "Move with arrows or WASD. Space attacks, Shift dashes, Tab switches who leads."],
-    ["Tip", "In this wood, creatures carry worries. Your light chases the worries off; it never hurts anyone. Look for glowing memories off the path, too."],
+    ["Tip", touch ? "Drag on the left side to walk, and tap Attack to swing. More tips will pop up as you need them." : "Walk with the arrows or WASD, and press Space to swing. More tips will pop up as you need them. Pause any time for the controls."],
+    ["Tip", "In this wood, creatures carry worries. Chase the worry off and the creature calms right down. Look for glowing memories off the path, too."],
   ],
   GLIMPSE1: [
     ["Mom", "There! Up ahead, on the path."],
@@ -64,6 +64,7 @@ export const T = {
     ["Sean", "...Hey."],
     ["KID", "AAH! Sean! How long have you been standing there?"],
     ["Sean", "Since Tuesday."],
+    ["", "Dad's four oldest friends were all in the cabin: quiet Sean, the ninja. Etan, who cooks. Scott, the lawyer, who says so. And Mark, the doctor."],
     ["Dad", "Wait. How are you guys here? We came through a hedge."],
     ["Etan", "Cabin weekend. I opened the pantry for paprika and there was a forest in it. So. We live here now."],
     ["Etan", "I made soup. The soup is a poem. The poem is also soup."],

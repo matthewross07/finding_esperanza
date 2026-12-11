@@ -1,7 +1,7 @@
-// Finding Esperanza — Retro Procedural 3D Edition (Phase 1 Vertical Slice)
-// Preserves narrative (story.js, story2.js), 3-hero party, trials, and 7-style + ambient Web Audio.
+// Finding Esperanza: a family adventure in three chapters.
+// Story text: story.js (Chapter 1) and story2.js (Chapters 2 and 3). Chapter 2 and 3 logic: saga3d.js.
 import { createRunRNG, generateSeedCode } from './engine/prng.js';
-import { initAudio, setMuted, setAudioRng, audio, tone, SFX, music, updateAmbience } from './engine/audio.js';
+import { initAudio, setMuted, setVolumes, setAudioRng, audio, tone, SFX, music, updateAmbience, whoosh } from './engine/audio.js';
 import { createRenderer3D, to3X, to3Z } from './engine/renderer3d.js';
 import { buildWorldProps3D } from './engine/props3d.js';
 import { PEOPLE, OUTFITS, SPECIES, createPersonRig, createDogRig, createEnemyRig, createBossRig } from './engine/actors3d.js';
@@ -9,6 +9,9 @@ import { createCombatFX3D } from './engine/combatfx3d.js';
 import { createSummons3D } from './engine/summons3d.js';
 import { createCinematics3D, drawSummonOverlay } from './engine/cinematics.js';
 import { createWorld1, buildSpawn1 } from './world.js';
+import { createWorld23, buildSpawn23 } from './worlds23.js';
+import { createSagaBossRig } from './engine/bosses23.js';
+import * as saga from './saga3d.js';
 import { T } from './story.js';
 import { T2 } from './story2.js';
 
@@ -75,6 +78,7 @@ const dog = { x: 0, y: 0, f: -1, w: 0, moving: false, mode: 'hidden', t: 0, a: 0
 // 3D Actor Rig Pools
 let heroRigs = [];
 let dogRig = null;
+let pupRig = null, phoneProp = null;
 let glimRigs = [];
 let friendRigs = {};
 const enemyRigs = new Map();
@@ -99,18 +103,28 @@ function rebuildActorRigs() {
     return dr;
   });
 
+  // The friends wait at the cabin in Chapter 1, and come running at the very end.
   friendRigs = {};
-  for (const id in Wd.FRIEND_SPOTS) {
+  for (const id of ['scott', 'etan', 'mark', 'sean']) {
     const rig = createPersonRig(r3d.THREE, PEOPLE[id]);
+    rig.root.visible = false;
     r3d.actorsGroup.add(rig.root);
     friendRigs[id] = rig;
   }
+  // Esper, once she fights beside the family.
+  pupRig = createDogRig(r3d.THREE);
+  pupRig.root.visible = false;
+  r3d.actorsGroup.add(pupRig.root);
+  // Dad's phone, put down on the pavement in the City.
+  const TH = r3d.THREE;
+  phoneProp = new TH.Mesh(new TH.BoxGeometry(0.16, 0.03, 0.28), new TH.MeshStandardMaterial({ color: 0x1a1c22, emissive: 0x7fb4f0, emissiveIntensity: 0.3 }));
+  phoneProp.visible = false;
+  r3d.actorsGroup.add(phoneProp);
 
-  bossRigs = {
-    king: createBossRig(r3d.THREE, 'king'),
-    bramble: createBossRig(r3d.THREE, 'bramble')
-  };
-  r3d.actorsGroup.add(bossRigs.king.root, bossRigs.bramble.root);
+  bossRigs = Wd.CH === 1
+    ? { king: createBossRig(TH, 'king'), bramble: createBossRig(TH, 'bramble'), weight: createSagaBossRig(TH, 'weight') }
+    : { saga: createSagaBossRig(TH, Wd.CH === 2 ? 'squall' : 'screen') };
+  for (const k in bossRigs) r3d.actorsGroup.add(bossRigs[k].root);
 }
 
 // ---------- Rewards & Tiered Seeded Shuffle ----------
@@ -122,7 +136,7 @@ const WOOD_R = [
   ["Dad's Whirling Staff", "Dad's staff sweep now goes all the way around!", u => u.spin = true],
   ['Heart Container', 'Your family gets one more heart.', u => u.hearts++],
   ["{kid}'s Sword Wave", "{kid}'s sword now sends out a magic wave!", u => u.wave = true],
-  ['Speedy Boots', 'Everyone walks faster and dashes farther.', u => { u.speed = 1.12; u.dash = 3.3; }],
+  ['Speedy Boots', 'Everyone walks faster and rolls farther.', u => { u.speed = 1.12; u.dash = 3.3; }],
   ['Friendship Bracelet', 'The friend meter fills 30% faster.', u => u.bracelet = true],
   ['Big Sparkles', 'Attacks get bigger and stronger.', u => { u.size = 1.35; u.power += 0.15; }],
   ["Mom's Triple Sparkle", 'Three sparkles at once!', u => u.shots = 3],
@@ -170,14 +184,15 @@ function rebuildUp() {
   const go = S.goldOrder || GOLD_R.map((_, i) => i);
   for (let i = 0; i < Math.min(S.nW, wo.length); i++) WOOD_R[wo[i]][2](u);
   for (let i = 0; i < Math.min(S.nG, go.length); i++) GOLD_R[go[i]][2](u);
+  saga.applyRewards(u, S);
   if (S.kingBeaten) u.hearts++;
   if (easy()) { u.hearts += 2; u.inv *= 1.5; u.def += 0.3; }
   u.def = Math.min(easy() ? 0.8 : 0.6, u.def);
   S.up = u;
 }
-const maxHp = () => S.up.hearts + Math.floor((S.lvl - 1) / 3);
-const xpNeed = l => 30 + l * 25;
-const dmgRaw = id => BASE[id].base * S.up.power * (1 + 0.1 * (S.lvl - 1)) * (S.up.rainbow ? 1.4 : 1);
+// One power curve only: everything comes from the treasure you find and the trials you pass.
+const maxHp = () => S.up.hearts;
+const dmgRaw = id => BASE[id].base * S.up.power * (S.up.rainbow ? 1.4 : 1);
 const dmgFor = id => dmgRaw(id) * (easy() ? 1.8 : 1);
 const rainbow = () => `hsl(${(S.t * 360) % 360},90%,65%)`;
 
@@ -188,7 +203,7 @@ const FLAGS = ['momHelped', 'friendsMet', 'logGone', 'kingBeaten', 'hasKey', 'ga
 function save() {
   try {
     const o = {
-      v: 3, seedCode: S.seedCode, kid: S.kid, diff: S.diff,
+      v: 4, seedCode: S.seedCode, kid: S.kid, diff: S.diff, cx: S.cx, cg: S.cg, comfort: S.comfort,
       quality: r3d.state.quality, moodOverride: r3d.state.moodOverride,
       lvl: S.lvl, xp: S.xp, nW: S.nW, nG: S.nG, cp: S.cp,
       leader: S.leader, meter: S.meter, nextFriend: S.nextFriend,
@@ -204,28 +219,39 @@ function save() {
 function loadSave() {
   try {
     const s = JSON.parse(localStorage.getItem(SKEY) || 'null');
-    if (!s || s.v !== 3) return null;
-    return s;
+    if (s && s.v >= 3) return s;
+    // Older saves (the 2D game) carry over the hero's name and difficulty, not the run itself.
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (!k || k === SKEY || !k.startsWith('finding-esperanza')) continue;
+      const o = JSON.parse(localStorage.getItem(k) || 'null');
+      if (o && (o.kid || o.name)) return { v: 0, kid: o.kid || o.name, diff: o.diff === 'normal' ? 'normal' : 'easy', fresh: true };
+    }
+    return null;
   } catch (_) {
     return null;
   }
 }
 
-const CHN = { 1: 'Chapter 1 · The Whispering Wood' };
-const THEME = { 1: 'where small worries hide' };
-const chDone = () => !!S.chapterDone;
-const goldOk = () => !!S.hasKey;
+const chDone = () => (S.ch === 1 ? !!S.chapterDone : !!(S.sg[S.ch] && S.sg[S.ch].done));
+// Golden chests open once the first trial (King Blorpus) is passed, while there is still plenty to fight.
+const goldOk = () => S.ch > 1 || !!S.kingBeaten || !!S.hasKey;
+const glimKey = i => (S.ch === 1 ? i : S.ch * 10 + i);
+const kidT = s => String(s).replace(/\{kid\}/g, S.kid);
 
 function loadWorld() {
-  Wd = createWorld1(runRNG);
-  r3d.buildWorldVisuals(Wd, runRNG);
-  props3d = buildWorldProps3D(r3d, Wd, runRNG);
+  const ch = S.ch || 1;
+  // A fresh generator on every load, so a chapter is the same place each time you come back to it.
+  const wr = createRunRNG(S.seedCode);
+  Wd = ch === 1 ? createWorld1(wr) : createWorld23(ch, wr);
+  r3d.buildWorldVisuals(Wd, wr);
+  props3d = buildWorldProps3D(r3d, Wd, wr);
   fx3d.clear();
   summons3d.clear();
 
   chests = Wd.CHESTS.map(c => ({ ...c, open: S.open.includes(c.id) }));
-  glim = Wd.GLIMPSES.map((g, i) => ({ ...g, x0: g.x, state: S.glimpse.includes(i) ? 'gone' : 'wait', t: 0 }));
-  SPAWN = buildSpawn1(Wd, runRNG);
+  glim = Wd.GLIMPSES.map((g, i) => ({ ...g, x0: g.x, state: S.glimpse.includes(glimKey(i)) ? 'gone' : 'wait', t: 0 }));
+  SPAWN = ch === 1 ? buildSpawn1(Wd, wr) : buildSpawn23(ch, Wd, wr);
   spawnEnemies();
 
   shots = []; eShots = []; tele = []; parts = []; slashes = []; pickups = [];
@@ -238,25 +264,63 @@ function loadWorld() {
   S.musReg = null;
   S.zone = -1;
 
-  KB = makeBoss('king');
-  BB = makeBoss('bramble');
-  if (S.kingBeaten) KB.beaten = true;
-  if (S.hasKey) BB.beaten = true;
+  KB = BB = null;
+  if (ch === 1) {
+    KB = makeBoss('king');
+    BB = makeBoss('bramble');
+    if (S.kingBeaten) KB.beaten = true;
+    if (S.hasKey) BB.beaten = true;
+  }
+  saga.enter(ch);
+  r3d.state.gust = 0;
+  S.gust = null;
+  S._lanes = Wd.LANES.map((l, i) => ({ k: -1, dir: 1, warn: false, t: 2 + i * 2.5, wt: 0 }));
+  S._fires = Wd.FIRES.map(() => 1);
+  S._warmAt = -1;
 
   rebuildActorRigs();
 }
 
-function showEnd(kick, h, p) {
+// Through the light to another chapter.
+function goChapter(ch, camp) {
+  S.cps[S.ch] = S.cp;
+  S.mode = 'travel';
+  atkHeld = false;
+  $('fade').textContent = ch === 1 ? 'Back to the Whispering Wood...' : ch === 2 ? 'Into the Snowy Mountains...' : 'Into the City...';
+  $('fade').classList.add('on');
+  setTimeout(() => {
+    S.ch = ch;
+    S.maxCh = Math.max(S.maxCh, ch);
+    S.cp = camp ?? S.cps[ch] ?? 0;
+    loadWorld();
+    placeParty(Wd.CAMPS[S.cp] || Wd.CAMPS[0]);
+    S.hp = maxHp();
+    S.inv = 1.5;
+    snapCam();
+    save();
+    $('fade').classList.remove('on');
+    S.mode = 'play';
+    saga.arrive(ch);
+    if (ch === 1 && S.stones >= 3 && !S.post.secret) later(1.5, () => toast('Three Heart Stones, humming. The old door is west, deep in the Shadowed Thicket.'));
+  }, 900);
+}
+
+function showEnd(kick, h, p, kind) {
   S.mode = 'end';
   atkHeld = false;
   $('endKick').textContent = kick;
   $('endH').textContent = h;
   $('endP').textContent = p;
-  $('endStats').textContent = `Level ${S.lvl} · Heart Stones ${S.stones}/3 · Memories ${S.mems.length} · Seed ${S.seedCode}`;
-  $('bNext').hidden = true;
-  $('endNext').hidden = false;
-  $('endNext').textContent = 'Phase 1 vertical slice complete! Chapters 2 & 3 arrive in Phase 3.';
+  $('endStats').textContent = `Heart Stones ${S.stones}/3 · Memories ${S.mems.length}/12 · Seed ${S.seedCode}`;
+  const next = kind !== 'credits' && S.ch < 3;
+  $('bNext').hidden = !next;
+  if (next) $('bNext').textContent = 'On to Chapter ' + (S.ch + 1);
+  $('endNext').hidden = kind !== 'credits';
+  $('endNext').textContent = 'Thank you for playing.';
   $('end').classList.add('show');
+  // A moment to read before a held button can dismiss it; the next chapter is the default choice.
+  S.endReady = performance.now() + 1400;
+  (next ? $('bNext') : $('bKeep')).focus();
 }
 
 function initRun(sv, kid, diff, seedInput) {
@@ -279,7 +343,7 @@ function initRun(sv, kid, diff, seedInput) {
     xp: sv?.xp || 0,
     nW: sv?.nW || 0,
     nG: sv?.nG || 0,
-    cp: sv?.cps?.[1] ?? sv?.cp ?? 0,
+    cp: sv?.cps?.[sv?.ch || 1] ?? sv?.cp ?? 0,
     leader: sv?.leader ?? 2,
     meter: sv?.meter || 0,
     nextFriend: sv?.nextFriend || 0,
@@ -297,8 +361,14 @@ function initRun(sv, kid, diff, seedInput) {
     pdCd: 0,
     tgt: null,
     trialFriend: null,
-    ch: 1,
-    maxCh: 1,
+    ch: sv?.ch || 1,
+    maxCh: sv?.maxCh || sv?.ch || 1,
+    cx: sv?.cx || {},
+    cg: sv?.cg || {},
+    pupOn: false,
+    hints: 0,
+    dlog: [],
+    playT: 0,
     cps: sv?.cps || {},
     sg: sv?.sg || {},
     open: sv?.open || [],
@@ -363,7 +433,7 @@ const WORRY = {
   weight: { tcol: '#ffe4b8', words: ['So much to do...', 'Do not forget...', 'Hurry, hurry...', 'And then... and then...'] },
   dread: { tcol: '#e6d8ff', words: ['What was that?', 'Too dark...', 'Stay close...', 'Is anyone there?'] }
 };
-const ESTAT = { acorn: [34, 85], slime: [47, 65], crow: [26, 125], beetle: [74, 55] };
+const ESTAT = { acorn: [34, 85], slime: [47, 65], crow: [26, 125], beetle: [74, 55], lob: [40, 62] };
 
 function mkEnemy(s) {
   const zm = 1 + s.tier * 0.55;
@@ -428,11 +498,12 @@ function heartsFx(wx, wy, n) {
   }
 }
 function toast(t) {
+  if (!t) return;
   toasts.push({ t, life: 3.2 });
   if (toasts.length > 3) toasts.shift();
 }
 
-const WHO = { Mom: '#d9562a', Dad: '#2f78b0', Esperanza: '#b0765c', Brambleroot: '#5b7a2a', 'King Blorpus': '#3f8f3a', Tip: '#2f6b45', Mark: '#3fa37a', Scott: '#6a8a5a', Sean: '#5a5a7a', Etan: '#8a2a3a' };
+const WHO = { Mom: '#d9562a', Dad: '#2f78b0', Esperanza: '#b0765c', Esper: '#b0765c', Brambleroot: '#5b7a2a', 'King Blorpus': '#3f8f3a', Tip: '#2f6b45', Mark: '#3fa37a', Scott: '#6a8a5a', Sean: '#5a5a7a', Etan: '#8a2a3a', 'The Squall': '#4a6a9a', 'The Big Screen': '#2a5a9a', 'The Weight': '#5a3a8a' };
 function say(lines, cb) {
   S.dq = lines.slice();
   S.dcb = cb || null;
@@ -453,6 +524,8 @@ function nextLine() {
   if (cueName) S.cue[cueName] = S.t;
   if (who === 'KID') who = S.kid;
   t = t.replace(/\{kid\}/g, S.kid);
+  S.dlog.push([who, t]);
+  if (S.dlog.length > 80) S.dlog.shift();
   $('dWho').textContent = who;
   $('dWho').style.display = who ? 'block' : 'none';
   $('dWho').style.color = WHO[who] || '#c98a12';
@@ -530,8 +603,9 @@ function worryLift(e) {
   if (!w || !Rcomb.chance(0.32)) return;
   floatText(e.x, e.y, 74, Rcomb.pick(w.words), w.tcol);
 }
+const speciesOf = e => SPECIES[e.type] || SPECIES[e.ai] || SPECIES.slime;
 function speciesName(e) {
-  return (e.dark ? 'Shadow ' : '') + (SPECIES[e.ai] || SPECIES.slime).name;
+  return (e.dark ? 'Shadow ' : '') + speciesOf(e).name;
 }
 function setSt(e, st, d = 0) { e.st = st; e.stT = 0; e.stD = d; }
 function cancelTele(e) { if (e.tl) { e.tl.done = true; e.tl = null; } }
@@ -579,7 +653,7 @@ function hitEnemy(e, d, ax, ay, kb, o = {}) {
   floatText(e.x, e.y, 52, Math.round(d), col);
   burstW(e.x, e.y, 18, '#fff6c8', fin ? 9 : 4, fin ? 190 : 120, fin ? 'st' : 's');
   SFX.hit();
-  addMeter(d * 0.2);
+  addMeter(d * 0.12);
 
   if (e.hp <= 0) {
     worryLift(e);
@@ -587,12 +661,13 @@ function hitEnemy(e, d, ax, ay, kb, o = {}) {
     e.dead = true;
     e.dieT = 0.32;
     e.hop = 0;
-    // Calmed creatures stay calm for a good while, and never come back while you are close.
-    e.resp = e.minion ? 1e9 : easy() ? 420 : 300;
+    // Calmed for good: the worry is gone, and the creature stays in the world, peaceful.
+    e.resp = 1e9;
+    e.calm = !e.minion;
+    setSt(e, 'idle');
     burstW(e.x, e.y, 18, '#fff6c8', 12, 200);
     burstW(e.x, e.y, 18, Wd.REG[1 + Math.min(4, e.tier)]?.leaf || '#ffd76a', 6, 140, 'st');
     part({ wx: e.x, wy: e.y, h: 0.12, life: 0.4, max: 0.4, s: 46 * (e.sc || 1), col: '#fff6c8', k: 'r' });
-    gainXP(e.minion ? 4 : e.elite ? 60 + e.tier * 25 : 8 + e.tier * 6);
     if (e.elite) {
       e.resp = 1e9;
       for (let i = 0; i < 3; i++) pickups.push({ x: e.x + ran(-50, 50), y: e.y + ran(-50, 50), t: 0 });
@@ -612,27 +687,16 @@ function hitBoss(d, fromFriend) {
   if (!B || B.beaten) return;
   if (B === BB && S.trial === 'kid' && !fromFriend) d *= [0.25, 0.55, 0.82, 1][lanternsLit()];
   if ((B.rest || 0) > 0 && !fromFriend) d *= 1.35;
+  if (B.mod) d = B.mod(d, fromFriend);
   B.hp -= d;
   B.flash = 0.1;
-  floatText(B.x + ran(-40, 40), B.y, B.kind === 'king' ? 140 : 190, Math.round(d), fromFriend ? '#9affc8' : '#ffe27a');
+  floatText(B.x + ran(-40, 40), B.y, B.kind === 'king' ? 140 : B.sub === 'squall' ? 240 : 190, Math.max(0, Math.round(d)), fromFriend ? '#9affc8' : d < 1 ? '#c8d4e0' : '#ffe27a');
   burstW(B.x, B.y, ran(40, 120), '#fff6c8', 4, 140);
   SFX.hit();
   if (!fromFriend) addMeter(d / (B.max * 0.45) * 100);
   if (B.hp <= 0) {
     B.hp = 0;
     bossDefeated();
-  }
-}
-function gainXP(n) {
-  S.xp += n * (easy() ? 1.5 : 1);
-  while (S.xp >= xpNeed(S.lvl)) {
-    S.xp -= xpNeed(S.lvl);
-    S.lvl++;
-    S.hp = Math.min(maxHp(), S.hp + 2);
-    SFX.level();
-    toast('Level up! Now level ' + S.lvl);
-    const L = lead();
-    burstW(L.x, L.y, 30, '#ffd24a', 18, 220, 'st');
   }
 }
 
@@ -828,7 +892,9 @@ function faint() {
   S.mode = 'faint';
   atkHeld = false;
   const inBoss = B && B.active;
-  $('fade').textContent = inBoss
+  $('fade').textContent = inBoss && B.sub === 'weight'
+    ? 'The Weight piled itself back up. Rest, then try the old door again.'
+    : inBoss
     ? (easy() ? 'The boss keeps its scratches. Rest up and try again!' : 'Rest up, team. The boss healed too. You can do it!')
     : 'Whew! The family rests by the campfire...';
   $('fade').classList.add('on');
@@ -850,6 +916,12 @@ function faint() {
       tele = [];
       eShots = [];
       enemies = enemies.filter(e => !e.minion);
+      if (B.kind === 'saga') {
+        if (B.reset) B.reset();
+        S.askMsg = null; S.askBtn = null; S.pupOn = false;
+        r3d.state.gust = 0;
+        if (saga.ST.boss !== B) B = null;
+      }
     }
     snapCam();
     $('fade').classList.remove('on');
@@ -866,7 +938,7 @@ function dash() {
   if (K.ArrowRight || K.KeyD) ix++;
   if (K.ArrowUp || K.KeyW) iy--;
   if (K.ArrowDown || K.KeyS) iy++;
-  ix += joy.x; iy += joy.y;
+  ix += joy.x + pad.x; iy += joy.y + pad.y;
   if (Math.hypot(ix, iy) > 0.2) {
     let [wx, wy] = r3d.screenToWorldDir(ix, iy);
     const wl = Math.hypot(wx, wy) || 1;
@@ -883,7 +955,7 @@ function dash() {
 function switchLeader() {
   if (S.cut) return;
   if (S.trial) {
-    toast(({ kid: 'This trial is ' + S.kid + "'s to face.", mom: 'Mom has to face this one... for now.' })[S.trial]);
+    toast(({ kid: 'This trial is ' + S.kid + "'s to face.", mom: 'Mom has to face this one... for now.', dad: "This one is Dad's. Everyone else is waiting for him." })[S.trial] || 'Not during a trial.');
     return;
   }
   const n1 = (S.leader + 1) % 3;
@@ -904,8 +976,8 @@ function switchLeader() {
 const SUMMON = {
   scott: { D: 10, hit: 5.2, bg: '20,16,48', card: ['SCOTT', 'Public Defender · Summon: Gavel of Justice'], lines: [[1.4, 3, 'Your Honor... I OBJECT.'], [3.1, 4.9, '...to every rotten thing this bully has ever done.'], [6.4, 8.8, 'Case closed. Pro bono.']], big: 'ORDER IN THE COURT!!' },
   etan: { D: 8.5, hit: 5.6, bg: '52,26,10', card: ['ETAN', 'Chef · Poet · Landlord · Summon: Bisque of Doom'], lines: [[6.2, 8, 'Bon appétit.']], poem: ['Oh, broth.', 'Oh, bubbling green.', 'You are the saddest soup', 'this forest has ever seen.'] },
-  mark: { D: 8.5, hit: 5.8, bg: '10,18,44', card: ['MARK', 'Doctor · Poet · Summon: Surgical Sonnet'], lines: [[1.2, 2.2, 'Hold still.'], [6.3, 8.2, 'Clean incision. Lovely meter.']], poem: ['This will not hurt a bit,', 'or maybe just a smidge.', 'A little rhyme, a little cut,', 'then off you go. Goodbye!'] },
-  sean: { D: 8, hit: 5.4, bg: '4,4,8', card: ['SEAN', 'Inclusion Expert · Assassin · Summon: Everyone Is Invited'], lines: [[1.4, 2.8, '...you never saw me.'], [6, 7.8, 'Everyone is welcome here. Except you.']] }
+  mark: { D: 8.5, hit: 5.8, bg: '10,18,44', card: ['MARK', 'Doctor · Poet · Summon: Surgical Sonnet'], lines: [[1.2, 2.2, 'Hold still.'], [6.3, 8.2, 'All stitched up. Lovely meter.']], poem: ['This will not hurt a bit,', 'or maybe just a smidge.', 'A little rhyme, a little stitch,', 'then off you go. Goodbye!'] },
+  sean: { D: 8, hit: 5.4, bg: '4,4,8', card: ['SEAN', 'Inclusion Expert · Ninja · Summon: Everyone Is Invited'], lines: [[1.4, 2.8, '...you never saw me.'], [6, 7.8, 'Everyone is welcome here. Worries wait outside.']] }
 };
 function callFriend() {
   if (!S.friendsMet || S.meter < 100 || summon || S.cut) return;
@@ -940,6 +1012,7 @@ function startSummon(f, special) {
 function cue(s, at, key, fn) {
   if (s.t >= at && !s.cues.has(key)) { s.cues.add(key); fn(); }
 }
+const SUMMON_BOSS = 0.18, SUMMON_HEAL = 2;
 function applySummon(s) {
   const L = lead();
   r3d.state.shake = s.f.id === 'scott' ? 28 : 14;
@@ -949,11 +1022,17 @@ function applySummon(s) {
     burstW(Wd.HEDGE_X, Wd.LOG_Y, 20, '#a8743e', 36, 320);
     return;
   }
-  if (B && B.active && !B.beaten) hitBoss(B.max * 0.25, true);
-  for (const e of enemies) {
-    if (!e.dead && dist(e.x, e.y, s.tx, s.ty) < 650) hitEnemy(e, 999, 0, 0, 0, { pure: true });
+  // A friend turns the fight, not ends it: a big chunk off a boss, a calm for whatever is close.
+  if (B && B.active && !B.beaten) {
+    const hp0 = B.hp;
+    hitBoss(B.max * SUMMON_BOSS, true);
+    s.bossPct = Math.round((100 * Math.max(0, hp0 - B.hp)) / B.max);
   }
-  S.hp = Math.min(maxHp(), S.hp + 3);
+  // Ordinary creatures calm at once; a guardian (elite) takes a big hit but still has to be beaten.
+  for (const e of enemies) {
+    if (!e.dead && dist(e.x, e.y, s.tx, s.ty) < 420) hitEnemy(e, e.elite ? e.max * 0.4 : 999, 0, 0, 0, { pure: true });
+  }
+  S.hp = Math.min(maxHp(), S.hp + SUMMON_HEAL);
   heartsFx(L.x, L.y, 10);
 }
 function skipSummon() {
@@ -1020,7 +1099,7 @@ function collectMemory(m) {
   save();
   SFX.heal();
   burstW(m.x, m.y, 20, '#fff6c8', 16, 160, 'st');
-  say(T.MEM[m.id].lines, () => toast('Memory found. Read it in the Family Journal.'));
+  say((T.MEM[m.id] || T2.MEM[m.id]).lines, () => hint('journal', 'Memory found! Pause (Esc) and open the Family Journal to read it again.', true));
 }
 
 function openJournal() {
@@ -1036,13 +1115,22 @@ function openJournal() {
     if (!found) li.className = 'locked';
     L.append(li);
   };
-  const who = { kid: S.kid, dad: 'Dad', mom: 'Mom' };
-  Wd.MEMS.forEach(m => {
-    const f = S.mems.includes(m.id);
-    add(T.MEM[m.id].title.replace(/\{kid\}/g, S.kid), f ? T.MEM[m.id].reflect.replace(/\{kid\}/g, S.kid) : `A memory of ${who[m.who]} is hidden somewhere in the wood.`, f);
-  });
-  add(T.TRIAL.mom.title, S.kingBeaten ? T.TRIAL.mom.reflect : 'Revealed after a trial.', S.kingBeaten);
-  add(T.TRIAL.kid.title, S.hasKey ? T.TRIAL.kid.reflect.replace(/\{kid\}/g, S.kid) : 'Revealed after a trial.', S.hasKey);
+  $('jTitle').textContent = 'Family Journal';
+  $('jKick').textContent = 'What the road has shown us';
+  const MEM_CH = { 1: ['kid1', 'dad1', 'mom1', 'kid2', 'dad2', 'mom2'], 2: ['c3dad', 'c3mom', 'c3kid'], 3: ['c5dad', 'c5mom', 'c5kid'] };
+  const WHERE = { 1: 'the Whispering Wood', 2: 'the Snowy Mountains', 3: 'the City' };
+  for (let ch = 1; ch <= S.maxCh; ch++) {
+    for (const id of MEM_CH[ch]) {
+      const mt = T.MEM[id] || T2.MEM[id], f = S.mems.includes(id);
+      const w = id.includes('dad') ? 'Dad' : id.includes('mom') ? 'Mom' : S.kid;
+      add(kidT(mt.title), f ? kidT(mt.reflect) : `A memory of ${w} is hidden somewhere in ${WHERE[ch]}.`, f);
+    }
+    if (ch === 1) {
+      add(T.TRIAL.mom.title, S.kingBeaten ? T.TRIAL.mom.reflect : 'Revealed after a trial.', S.kingBeaten);
+      add(T.TRIAL.kid.title, S.hasKey ? kidT(T.TRIAL.kid.reflect) : 'Revealed after a trial.', S.hasKey);
+    }
+  }
+  for (const [title, body, found] of saga.trialPages(S)) add(kidT(title), found ? kidT(body) : 'Revealed after a trial.', found);
   $('pause').classList.remove('show');
   $('journal').classList.add('show');
 }
@@ -1069,7 +1157,7 @@ function startTrial(kind) {
 function endTrial() {
   S.trial = null;
   heroes.forEach(h => {
-    if (h.trap) burstW(h.x, h.y, 30, h.trap === 'jelly' ? '#a8e07a' : '#7a5a3a', 16, 200);
+    if (h.trap) burstW(h.x, h.y, 30, ({ jelly: '#a8e07a', ice: '#cfe8ff', mute: '#c0c8d8' })[h.trap] || '#7a5a3a', 16, 200);
     h.trap = null;
   });
 }
@@ -1095,7 +1183,7 @@ function askHelp() {
 }
 
 const lanternsLit = () => Wd.LANTERNS.filter(l => l.lit).length;
-const fearScale = () => (S.trial === 'kid' || (B === BB && !BB.beaten && BB.active)) ? 1 + 0.42 * (1 - lanternsLit() / 3) : 1;
+const fearScale = () => (S.trial === 'kid' || (BB && B === BB && !BB.beaten && BB.active)) ? 1 + 0.42 * (1 - lanternsLit() / 3) : 1;
 
 function bossDefeated() {
   B.beaten = true;
@@ -1109,18 +1197,23 @@ function bossDefeated() {
   enemies = enemies.filter(e => !e.minion);
   const friend = S.trialFriend;
   endTrial();
+  if (B.kind === 'saga') {
+    const b = B;
+    later(1.2, () => b.onDefeat());
+    return;
+  }
   if (B.kind === 'king') {
     S.kingBeaten = true;
     rebuildUp();
     S.hp = maxHp();
     later(1.2, () => say(T.KING_WIN, () => {
       save();
-      popup(CHEST_SVG(false), 'Trial complete!', "King's Jelly", 'Wobbly and delicious. Your family gets one more heart. A new page appeared in the Family Journal.', 'Squishy!');
+      popup(CHEST_SVG(false), 'Trial complete!', "King's Jelly", 'Wobbly and delicious. Your family gets one more heart, and the golden chests in the wood will open for you now. A new page appeared in the Family Journal.', 'Squishy!');
     }));
   } else {
     later(1.4, () => say(T.BR_WIN(friend), () => {
       SFX.key();
-      popup(KEY_SVG, 'Trial complete!', 'You got the Golden Key!', 'It opens the castle gate. Golden chests have appeared all over the forest, too!', 'Next!', () => {
+      popup(KEY_SVG, 'Trial complete!', 'You got the Golden Key!', 'It opens the castle gate, the one Esper squeezed under.', 'Next!', () => {
         popup(STONE_SVG, 'Heart Stone 1 of 3', 'A Heart Stone!', 'It glows warm in your hands. Somewhere, an old door is waiting for three of these.', 'Open the gate!', () => {
           S.hasKey = true;
           S.gateOpen = true;
@@ -1134,6 +1227,7 @@ function bossDefeated() {
 }
 
 function bossTriggers() {
+  if (S.ch !== 1) { saga.triggers(); return; }
   const L = lead();
   if (!S.kingBeaten && !KB.active && dist(L.x, L.y, Wd.KING.x, Wd.KING.y) < 430) {
     B = KB;
@@ -1161,6 +1255,20 @@ function bossTriggers() {
 
 function updBoss(dt) {
   if (!B || !B.active || B.beaten) return;
+  if (B.kind === 'saga') {
+    B.t += dt;
+    B.flash = Math.max(0, B.flash - dt);
+    B.stun = Math.max(0, (B.stun || 0) - dt);
+    B.ht -= dt;
+    if (B.ht <= 0) {
+      B.ht = 12;
+      const A = B.arena;
+      if (S.hp < maxHp()) pickups.push({ x: clamp(B.x + ran(-260, 260), A.x0 + 40, A.x1 - 40), y: clamp(B.y + ran(-240, 240), A.y0 + 40, A.y1 - 40), t: 0 });
+    }
+    if (B.stun > 0) return;
+    B.upd(dt, lead());
+    return;
+  }
   const L = lead();
   const em = easy() ? 1.26 : 1.0;
   B.t += dt;
@@ -1356,10 +1464,12 @@ function storyTriggers(dt) {
       g.x = L.x + GLIMPSE_AHEAD;
       g.y = Wd.pathY(g.x);
       SFX.bark();
-      S.glimpse.push(i);
+      S.glimpse.push(glimKey(i));
       save();
-      if (i === 1) later(0.8, () => { if (S.mode === 'play') say(T.GLIMPSE1); });
-      else if (T.GLIMPSE_TOASTS[i]) toast(T.GLIMPSE_TOASTS[i]);
+      const talk = S.ch === 1 ? T.GLIMPSE1 : T2.GLIMPSE[S.ch].talk;
+      const tl = S.ch === 1 ? T.GLIMPSE_TOASTS : T2.GLIMPSE[S.ch].toasts;
+      if (i === 1) later(0.8, () => { if (S.mode === 'play') say(talk); });
+      else if (tl[i]) toast(tl[i]);
     }
     if (g.state === 'run') {
       g.t += dt;
@@ -1399,6 +1509,12 @@ function storyTriggers(dt) {
     }
   }
 
+  if (S.ch !== 1) {
+    bossTriggers();
+    portalTravel();
+    return;
+  }
+
   const cabMx = (Wd.CABIN.x0 + Wd.CABIN.x1) * 0.5;
   if (!S.friendsMet && dist(L.x, L.y, cabMx, Wd.CABIN.y1 + 160) < 300) {
     S.friendsMet = true;
@@ -1419,20 +1535,36 @@ function storyTriggers(dt) {
 
   if (S.gateOpen && !S.rescued && !S.cut && dist(L.x, L.y, Wd.CASTLE.x0 - 40, Wd.GATE_Y) < 260) {
     S.cut = true;
-    S.doorOpen = true;
     SFX.key();
     r3d.state.shake = 6;
     Object.assign(dog, { x: Wd.CASTLE.x0 - 10, y: Wd.GATE_Y, mode: 'run', t: 0, alpha: 1 });
     later(0.6, () => SFX.bark());
   }
 
-  if (dist(L.x, L.y, Wd.DOOR.x, Wd.DOOR.y) < 360 && !S.cut) {
-    if (!S.doorSeen) { S.doorSeen = true; save(); say(T.DOOR(S.stones)); }
+  const dd = dist(L.x, L.y, Wd.DOOR.x, Wd.DOOR.y);
+  if (dd < 360 && !S.cut && !saga.ST.secretOn) {
+    if (S.stones >= 3 && !S.post.secret && !saga.ST.secretOn) {
+      if (dd < 170) {
+        heroes.forEach((h, i) => { h.x = Wd.SECRET.x0 + 70 - i * 24; h.y = Wd.SECRET.cy - 40 + i * 40; h.trap = null; h.down = 0; });
+        snapCam();
+        saga.secret();
+      } else if (S.msgCd <= 0) { toast('All three Heart Stones are humming. The old door is waiting.'); S.msgCd = 6; }
+    } else if (!S.doorSeen) { S.doorSeen = true; save(); say(T.DOOR(S.stones)); }
     else if (S.msgCd <= 0) {
-      toast(`The door needs three Heart Stones (${S.stones}/3). Chapters 2 & 3 unlock in Phase 3.`);
+      toast(S.post.secret ? 'The old door stands open. Everything behind it is quiet now.' : `The door needs three Heart Stones (${S.stones}/3). There is one at the end of each chapter.`);
       S.msgCd = 6;
     }
   }
+  portalTravel();
+}
+
+// Once a chapter is done its light stays open: step into it to travel on (or, after the City, home to the wood).
+function portalTravel() {
+  if (S.cut || summon || S.portal < 1 || !chDone()) return;
+  const L = lead();
+  if (dist(L.x, L.y, Wd.PORTAL.x, Wd.PORTAL.y) > 75) return;
+  if (S.ch < 3) goChapter(S.ch + 1);
+  else goChapter(1, 0);
 }
 
 function updDog(dt) {
@@ -1488,9 +1620,13 @@ function updDog(dt) {
       burstW(Wd.PORTAL.x, Wd.PORTAL.y, 60, '#c9a8ff', 28, 220, 'st');
       SFX.poof();
       later(1.2, () => {
-        S.rescued = true; S.chapterDone = true; S.cp = 6; S.cut = false; save();
-        const e = T2.ENDCARD[1];
-        showEnd('Chapter 1 complete', e[0], e[1].replace(/\{kid\}/g, S.kid));
+        S.cut = false;
+        if (S.ch === 1) { S.rescued = true; S.chapterDone = true; S.cp = 6; }
+        else S.sg[S.ch].done = true;
+        S.maxCh = Math.max(S.maxCh, S.ch + 1);
+        save();
+        const e = T2.ENDCARD[S.ch];
+        showEnd(`Chapter ${S.ch} complete`, e[0], kidT(e[1]));
       });
     }
   }
@@ -1500,6 +1636,19 @@ function updDog(dt) {
 function openChest(c) {
   c.open = true;
   S.open.push(c.id);
+  if (S.ch > 1) {
+    const gold = !!c.gold, key = gold ? 'cg' : 'cx';
+    const n = (S[key][S.ch] = (S[key][S.ch] || 0) + 1);
+    const list = saga.rewards(S.ch, gold), r = list[Math.min(n, list.length) - 1];
+    rebuildUp();
+    autoOutfit();
+    S.hp = Math.min(maxHp(), S.hp + 1);
+    if (gold) { SFX.gold(); r3d.state.shake = 6; } else SFX.chest();
+    burstW(c.x, c.y, 30, gold ? '#ffd24a' : '#ffe27a', gold ? 26 : 18, gold ? 250 : 200, 'st');
+    save();
+    popupSoon(0.95, CHEST_SVG(gold), (gold ? 'Golden chest ' : 'Treasure chest ') + n + ' of ' + list.length, gold ? kidT(r[0]) : 'You found ' + kidT(r[0]) + '!', kidT(r[1]), gold ? 'Amazing!' : 'Awesome!');
+    return;
+  }
   if (c.gold) {
     const r = GOLD_R[S.goldOrder[Math.min(S.nG++, S.goldOrder.length - 1)]];
     rebuildUp();
@@ -1606,11 +1755,17 @@ function updCompanion(h, dt, slot) {
     }
   } else {
     const px = -L.dir[1], py = L.dir[0], side = slot ? 1 : -1;
-    tx = L.x - L.dir[0] * 50 + px * 46 * side;
-    ty = L.y - L.dir[1] * 50 + py * 46 * side;
+    // Walk a step behind and to either side, so the three of them never pile into one shape.
+    tx = L.x - L.dir[0] * 62 + px * 58 * side;
+    ty = L.y - L.dir[1] * 62 + py * 58 * side;
     if (dist(h.x, h.y, tx, ty) < 26) { tx = h.x; ty = h.y; }
   }
   if (dL > 220) sp *= 1.65;
+  for (const o of heroes) {
+    if (o === h) continue;
+    const ox = h.x - o.x, oy = h.y - o.y, od = Math.hypot(ox, oy);
+    if (od > 0.1 && od < 34) { tx += (ox / od) * 30; ty += (oy / od) * 30; }
+  }
   const dx = tx - h.x, dy = ty - h.y, d = Math.hypot(dx, dy);
   h.moving = d > 4;
   if (h.moving) {
@@ -1628,6 +1783,96 @@ function updCompanion(h, dt, slot) {
 const K = {};
 let atkHeld = false;
 const joy = { x: 0, y: 0, id: null, ox: 0, oy: 0 };
+// Game controllers: left stick or d-pad to move, A attacks (and turns pages), B rolls,
+// X or Y switches the leader, RB calls a friend, LB recentres the view, right stick turns it, Start pauses.
+const pad = { x: 0, y: 0, atk: false, prev: [] };
+function pollPad() {
+  const list = navigator.getGamepads ? navigator.getGamepads() : [];
+  let gp = null;
+  for (const g of list) if (g && g.connected) { gp = g; break; }
+  if (!gp) { pad.x = pad.y = 0; pad.atk = false; return; }
+  const dz = v => (Math.abs(v) < 0.22 ? 0 : v);
+  const b = i => !!(gp.buttons[i] && gp.buttons[i].pressed);
+  const press = i => b(i) && !pad.prev[i];
+  pad.x = dz(gp.axes[0] || 0); pad.y = dz(gp.axes[1] || 0);
+  if (b(14)) pad.x = -1; if (b(15)) pad.x = 1; if (b(12)) pad.y = -1; if (b(13)) pad.y = 1;
+  pad.atk = S.mode === 'play' && (b(0) || b(7));
+  if (S.mode === 'play') {
+    const rx = dz(gp.axes[2] || 0);
+    if (rx) r3d.state.camYawOffset = clamp(r3d.state.camYawOffset - rx * 0.03, -1.2, 1.2);
+    if (press(1) || press(6)) dash();
+    if (press(2) || press(3)) switchLeader();
+    if (press(5)) { if (S.askPrompt) askHelp(); else callFriend(); }
+    if (press(4)) r3d.state.camYawOffset = 0;
+    if (press(9)) pause();
+  } else if (['title', 'pause', 'end'].includes(S.mode) && openMenu()) {
+    const m = openMenu();
+    // D-pad or left stick moves; in the journal, up and down scroll the list.
+    const sx = gp.axes[0] || 0, sy = gp.axes[1] || 0;
+    const sdir = Math.abs(sx) > 0.6 || Math.abs(sy) > 0.6 ? (Math.abs(sx) > Math.abs(sy) ? [Math.sign(sx), 0] : [0, Math.sign(sy)]) : null;
+    const stickNew = sdir && !pad.stick;
+    pad.stick = !!sdir;
+    const dirs = [[12, [0, -1]], [13, [0, 1]], [14, [-1, 0]], [15, [1, 0]]].filter(([i]) => press(i)).map(([, d]) => d);
+    if (stickNew) dirs.push(sdir);
+    for (const d of dirs) {
+      if (m.id === 'journal' && d[1]) $('jList').scrollBy({ top: d[1] * 90, behavior: 'smooth' });
+      else menuMove(d);
+    }
+    if (press(0)) menuPress();
+    if (press(1)) menuBack(m);
+    if (press(9)) { if (m.id === 'pause') resume(); else menuPress(); }
+  } else if (press(0)) {
+    if (S.mode === 'dialog' && performance.now() > S.dlgReady) nextLine();
+    else if (S.mode === 'popup') closePop();
+    else if (S.mode === 'summon') skipSummon();
+  }
+  pad.prev = gp.buttons.map(x => x.pressed);
+}
+// ---------- Menus by keyboard and controller ----------
+// Arrows / d-pad move between buttons, Enter / Space / A presses, Esc / B goes back.
+const MENU_IDS = ['end', 'travel', 'comfort', 'journal', 'pause', 'title'];
+function openMenu() {
+  for (const id of MENU_IDS) if ($(id).classList.contains('show')) return $(id);
+  return null;
+}
+const menuBtns = m => [...m.querySelectorAll('button')].filter(b => !b.disabled && !b.hidden && b.offsetParent !== null);
+function menuDefault(m) {
+  const pick = { title: ['bCont', 'bNew'], end: ['bNext', 'bKeep'], pause: ['bRes'] }[m.id] || [];
+  for (const id of pick) { const b = $(id); if (b && !b.hidden && b.offsetParent !== null) return b; }
+  return menuBtns(m)[0];
+}
+function menuMove([dx, dy]) {
+  const m = openMenu();
+  if (!m) return;
+  const bs = menuBtns(m), cur = document.activeElement;
+  if (!bs.includes(cur)) { menuDefault(m)?.focus(); return; }
+  const r0 = cur.getBoundingClientRect(), x0 = r0.left + r0.width / 2, y0 = r0.top + r0.height / 2;
+  let best = null, bs2 = 1e9;
+  for (const b of bs) {
+    if (b === cur) continue;
+    const r = b.getBoundingClientRect(), vx = r.left + r.width / 2 - x0, vy = r.top + r.height / 2 - y0;
+    const along = vx * dx + vy * dy, side = Math.abs(vx * dy - vy * dx);
+    if (along <= 4) continue;
+    const sc = along + side * 2.2;
+    if (sc < bs2) { bs2 = sc; best = b; }
+  }
+  (best || cur).focus();
+}
+function menuPress() {
+  const m = openMenu();
+  if (!m) return;
+  if (m.id === 'end' && performance.now() < (S.endReady || 0)) return;
+  const a = document.activeElement;
+  if (a && a.tagName === 'BUTTON' && m.contains(a)) a.click();
+  else { const d = menuDefault(m); if (d) { d.focus(); if (m.id === 'title' || m.id === 'end') d.click(); } }
+}
+function menuBack(m) {
+  const back = { journal: 'bJClose', comfort: 'cBack', travel: 'trBack' }[m.id];
+  if (back) { $(back).click(); $('bRes').focus(); }
+  else if (m.id === 'pause') resume();
+}
+const NAV = { ArrowUp: [0, -1], ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], KeyW: [0, -1], KeyS: [0, 1], KeyA: [-1, 0], KeyD: [1, 0] };
+
 const isAtk = c => c === 'Space' || c === 'KeyJ' || c === 'KeyK' || c === 'Enter';
 const isTouch = matchMedia('(pointer:coarse)').matches;
 
@@ -1665,18 +1910,26 @@ addEventListener('keydown', e => {
     if (c === 'Enter') $('bNew').click();
     return;
   }
-  if (['Space', 'Tab', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(c)) e.preventDefault();
+  if (['title', 'pause', 'end'].includes(S.mode) && openMenu()) {
+    const m = openMenu();
+    if (NAV[c] && m.id === 'journal' && NAV[c][1]) { e.preventDefault(); $('jList').scrollBy({ top: NAV[c][1] * 90, behavior: 'smooth' }); }
+    else if (NAV[c]) { e.preventDefault(); menuMove(NAV[c]); }
+    else if (c === 'Enter' || c === 'Space') { e.preventDefault(); if (!e.repeat) menuPress(); }
+    else if ((c === 'Escape' || c === 'KeyP') && S.mode === 'pause') menuBack(m);
+    return;
+  }
+  if (['Space', 'Tab', 'Enter', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(c)) e.preventDefault();
   if (S.mode === 'dialog') { if (!e.repeat && isAtk(c) && performance.now() > S.dlgReady) nextLine(); return; }
   if (S.mode === 'popup') { if (!e.repeat && isAtk(c)) closePop(); return; }
   if (S.mode === 'summon') { if (!e.repeat && isAtk(c)) skipSummon(); return; }
-  if (S.mode === 'end') { if (!e.repeat && isAtk(c)) $('bKeep').click(); return; }
-  if (S.mode === 'pause') { if (c === 'Escape' || c === 'KeyP') resume(); return; }
+  if (S.mode === 'end' || S.mode === 'pause') return;
+  if (S.mode === 'travel') return;
   if (S.mode !== 'play') return;
   K[c] = true;
   if (e.repeat) { if (isAtk(c)) atkHeld = true; return; }
   if (isAtk(c)) atkHeld = true;
   if (c === 'ShiftLeft' || c === 'ShiftRight' || c === 'KeyL') dash();
-  if (c === 'Tab') switchLeader();
+  if (c === 'Tab' || c === 'KeyX') switchLeader();
   if (c === 'KeyF') { if (S.askPrompt) askHelp(); else callFriend(); }
   if (c === 'KeyR') r3d.state.camYawOffset = 0;
   if (c === 'Escape' || c === 'KeyP') pause();
@@ -1701,6 +1954,7 @@ function syncPauseLabels() {
   $('bMood').textContent = 'Lighting: ' + (m === 'auto' ? `Auto (${mNames[r3d.state.mood] || r3d.state.mood})` : (mNames[m] || m));
   $('bOutfit').textContent = 'Outfit: ' + OUTFITS[S.outfit].name;
   $('bOutfit').hidden = S.up.outfits.length < 2;
+  $('bTravel').hidden = S.maxCh < 2;
 }
 
 function pause() {
@@ -1708,11 +1962,98 @@ function pause() {
   S.mode = 'pause';
   syncPauseLabels();
   $('pause').classList.add('show');
+  $('bRes').focus();
 }
 function resume() {
-  $('pause').classList.remove('show');
-  $('journal').classList.remove('show');
+  for (const id of ['pause', 'journal', 'comfort', 'travel']) $(id).classList.remove('show');
   S.mode = 'play';
+  document.activeElement?.blur?.();
+}
+
+// The journal panel doubles as the controls page and the story log.
+function showList(kick, title, rows) {
+  $('jKick').textContent = kick;
+  $('jTitle').textContent = title;
+  const L = $('jList');
+  L.textContent = '';
+  for (const [a, b, cls] of rows) {
+    const li = document.createElement('li');
+    if (cls) li.className = cls;
+    const h = document.createElement('strong');
+    h.textContent = a;
+    const sp = document.createElement('span');
+    sp.textContent = b;
+    li.append(h, sp);
+    L.append(li);
+  }
+  $('pause').classList.remove('show');
+  $('journal').classList.add('show');
+  L.scrollTop = cls0(rows) ? L.scrollHeight : 0;
+}
+const cls0 = rows => rows.length && rows[0][2] === 'log';
+function openControls() {
+  const k = isTouch
+    ? [['Walk', 'Drag on the left side'], ['Attack', 'Attack button (every third swing is a finisher)'], ['Roll', 'Roll button: dodge through danger'], ['Change leader', 'Switch button'], ['Call a friend', 'Friend button, when the meter is full']]
+    : [['Walk', 'Arrows or WASD'], ['Attack', 'Space, J or K (every third swing is a finisher)'], ['Roll', 'Shift or L: dodge through danger'], ['Change leader', 'Tab or X'], ['Call a friend', 'F, when the meter is full'], ['Ask for help / put it down', 'F, when the purple prompt shows'], ['Turn the view', 'Q and E, or drag with the right mouse button. R puts it back'], ['Pause', 'Esc or P']];
+  const g = [['Controller', 'Stick or d-pad walk · A attacks · B rolls · X or Y switches leader · RB calls a friend · right stick turns the view · Start pauses']];
+  const tips = [['Striped zones', 'Something is about to land there. Step out, or roll through it at the last moment for a counter-attack.'], ['Calming creatures', 'Calmed creatures stop fighting and wander off happy.'], ['Chests and memories', 'They open once the creatures nearby are calm.']];
+  showList('How to play', 'Controls', [...k, ...g, ...tips].map(([a, b]) => [a, b, 'ctl']));
+}
+function openLog() {
+  const rows = S.dlog.length ? S.dlog.map(([w, t]) => [w ? w + ':' : '', t, 'log']) : [['', 'Nothing has been said yet.', 'log']];
+  showList('Everything so far', 'Story so far', rows);
+}
+
+// Comfort settings belong to the player, not the run: they are kept apart from the save.
+const CKEY = 'finding-esperanza-comfort';
+function loadComfort() {
+  try { return Object.assign({ shake: 1, flash: 1, text: 0, music: 1, sfx: 1 }, JSON.parse(localStorage.getItem(CKEY) || '{}')); }
+  catch (_) { return { shake: 1, flash: 1, text: 0, music: 1, sfx: 1 }; }
+}
+function applyComfort() {
+  const c = S.comfort;
+  r3d.state.shakeScale = c.shake;
+  document.body.classList.toggle('bigtext', !!c.text);
+  setVolumes({ music: c.music, sfx: c.sfx });
+  const pct = v => Math.round(v * 100) + '%';
+  $('cShake').textContent = 'Screen shake: ' + ({ 1: 'Full', 0.4: 'Low', 0: 'Off' })[c.shake];
+  $('cFlash').textContent = 'Flashes: ' + ({ 1: 'Full', 0.35: 'Soft', 0: 'Off' })[c.flash];
+  $('cText').textContent = 'Text size: ' + (c.text ? 'Large' : 'Normal');
+  $('cMusic').textContent = 'Music: ' + pct(c.music);
+  $('cSfx').textContent = 'Sound effects: ' + pct(c.sfx);
+  try { localStorage.setItem(CKEY, JSON.stringify(c)); } catch (_) {}
+}
+const cycle = (v, list) => list[(list.indexOf(v) + 1) % list.length];
+$('bComfort').addEventListener('click', () => { $('pause').classList.remove('show'); $('comfort').classList.add('show'); });
+$('cBack').addEventListener('click', () => { $('comfort').classList.remove('show'); $('pause').classList.add('show'); });
+$('cShake').addEventListener('click', () => { S.comfort.shake = cycle(S.comfort.shake, [1, 0.4, 0]); applyComfort(); });
+$('cFlash').addEventListener('click', () => { S.comfort.flash = cycle(S.comfort.flash, [1, 0.35, 0]); applyComfort(); });
+$('cText').addEventListener('click', () => { S.comfort.text = S.comfort.text ? 0 : 1; applyComfort(); });
+$('cMusic').addEventListener('click', () => { S.comfort.music = cycle(S.comfort.music, [1, 0.5, 0.25, 0]); applyComfort(); });
+$('cSfx').addEventListener('click', () => { S.comfort.sfx = cycle(S.comfort.sfx, [1, 0.5, 0.25, 0]); applyComfort(); });
+$('bCtl').addEventListener('click', openControls);
+$('bLog').addEventListener('click', openLog);
+
+// Travel between lands you have already reached.
+function openTravel() {
+  const busy = (B && B.active && !B.beaten) || S.trial || S.cut;
+  for (let ch = 1; ch <= 3; ch++) {
+    const b = $('tr' + ch);
+    b.hidden = ch > S.maxCh;
+    b.disabled = !!busy || ch === S.ch;
+    b.title = ch === S.ch ? 'You are here' : busy ? 'Not in the middle of a fight' : '';
+  }
+  $('pause').classList.remove('show');
+  $('travel').classList.add('show');
+}
+$('bTravel').addEventListener('click', openTravel);
+$('bMap').addEventListener('click', () => { if (S.mode === 'play') { S.mode = 'pause'; syncPauseLabels(); openTravel(); } });
+$('trBack').addEventListener('click', () => { $('travel').classList.remove('show'); $('pause').classList.add('show'); });
+for (let ch = 1; ch <= 3; ch++) {
+  $('tr' + ch).addEventListener('click', () => {
+    $('travel').classList.remove('show');
+    goChapter(ch);
+  });
 }
 
 $('dlg').addEventListener('click', () => { if (performance.now() > S.dlgReady) nextLine(); });
@@ -1771,7 +2112,11 @@ $('bQuit').addEventListener('click', () => {
 $('bKeep').addEventListener('click', () => {
   $('end').classList.remove('show');
   S.mode = 'play';
-  toast('Golden chests and secrets are still out there!');
+  toast(S.post.esper && !S.post.secret ? 'Esper is with you now. Step into the light to go home to the wood, where an old door is waiting.' : 'Golden chests and memories are still out there!');
+});
+$('bNext').addEventListener('click', () => {
+  $('end').classList.remove('show');
+  goChapter(S.ch + 1);
 });
 $('bPause').addEventListener('click', () => { if (S.mode === 'pause') resume(); else pause(); });
 $('bMute').addEventListener('click', () => { initAudio(); setMuted(!audio.muted); syncSnd(); });
@@ -1811,7 +2156,7 @@ syncSnd();
   $('tFriend').addEventListener('pointerdown', e => { e.preventDefault(); if (S.mode === 'play') { if (S.askPrompt) askHelp(); else callFriend(); } });
 }
 addEventListener('touchstart', () => { if (S.mode !== 'title' && !S.pro) $('touch').hidden = false; }, { passive: true });
-if (isTouch) $('keyHint').textContent = 'Drag on the left side to walk. Buttons on the right attack, dash, switch heroes and call friends.';
+if (isTouch) $('keyHint').textContent = 'Drag on the left side to walk. Buttons on the right attack, roll, switch heroes and call friends.';
 
 // ---------- Prologue ----------
 const skipBtn = document.createElement('button');
@@ -1840,6 +2185,17 @@ function startPrologue() {
     });
   });
 }
+function epilogue(lines, cb) {
+  proScene('kitchen');
+  S.pro.epi = true;
+  if (isTouch) $('touch').hidden = true;
+  say(lines, () => {
+    cine3d.exitPrologue();
+    S.pro = null;
+    if (isTouch) $('touch').hidden = false;
+    cb();
+  });
+}
 function endPrologue() {
   cine3d.exitPrologue();
   S.pro = null;
@@ -1858,6 +2214,7 @@ function endPrologue() {
 }
 
 function startGame(sv) {
+  document.activeElement?.blur?.();
   if (!SILENT_DEBUG) initAudio();
   else setMuted(true);
   syncSnd();
@@ -1867,7 +2224,7 @@ function startGame(sv) {
   initRun(sv, kid, diffSel, seedVal);
   S.mode = 'play';
   if (isTouch) $('touch').hidden = false;
-  if (!sv) { save(); startPrologue(); }
+  if (!sv || sv.fresh) { save(); startPrologue(); }
   else toast('Welcome back! Follow the paw prints.');
 }
 
@@ -1884,7 +2241,7 @@ function update(dt) {
   timers = timers.filter(t => t.t > 0);
   for (const t of due) t.f();
 
-  if (S.portalOpening) S.portal = Math.min(1, S.portal + dt * 0.8);
+  if (S.portalOpening || (S.ch === 3 && S.post.esper)) S.portal = Math.min(1, S.portal + dt * 0.8);
   updDog(dt);
   if (S.mode !== 'play') return;
 
@@ -1899,8 +2256,8 @@ function update(dt) {
     if (K.ArrowRight || K.KeyD) ix++;
     if (K.ArrowUp || K.KeyW) iy--;
     if (K.ArrowDown || K.KeyS) iy++;
-    ix += joy.x;
-    iy += joy.y;
+    ix += joy.x + pad.x;
+    iy += joy.y + pad.y;
   }
   const m = Math.hypot(ix, iy);
   if (m > 1) { ix /= m; iy /= m; }
@@ -1934,7 +2291,10 @@ function update(dt) {
   if (S.dashT > 0 || L.kbt > 0) {
     L.svx = vx; L.svy = vy;
   } else {
-    const k = 1 - Math.exp(-dt * (mm > 0.15 ? 20 : 14));
+    // On mountain ice you slide: speed changes slowly.
+    const onIce = Wd.ICE.length && Wd.iceAt(L.x, L.y);
+    const k = 1 - Math.exp(-dt * (onIce ? 2.4 : mm > 0.15 ? 20 : 14));
+    if (onIce && mm > 0.15) hint('ice', 'Ice! You slide on it. Steer early, and roll to stop.');
     L.svx += (vx - L.svx) * k;
     L.svy += (vy - L.svy) * k;
     vx = L.svx; vy = L.svy;
@@ -1945,15 +2305,19 @@ function update(dt) {
 
   if (B && B.active && !B.beaten) {
     if (B.kind === 'king') L.x = clamp(L.x, Wd.KING.x - 470, Wd.BRIDGE.x - 170);
-    else { L.x = clamp(L.x, Wd.ARENA.x0, Wd.ARENA.x1); L.y = clamp(L.y, Wd.ARENA.y0, Wd.ARENA.y1); }
+    else { const A = B.arena || Wd.ARENA; L.x = clamp(L.x, A.x0, A.x1); L.y = clamp(L.y, A.y0, A.y1); }
   }
+  hazards(dt);
+  saga.pupTick(dt);
+  S.playT += dt;
+  tutorHints();
   L.moving = Math.hypot(vx, vy) > 45;
   if (L.moving) L.w += dt * (S.dashT > 0 ? 20 : 11);
   S.inv = Math.max(0, S.inv - dt);
   S.dashCd = Math.max(0, S.dashCd - dt);
   L.cd = Math.max(0, L.cd - dt);
   L.atk = Math.max(0, L.atk - dt);
-  if (atkHeld && L.cd <= 0 && !S.cut && S.dashT <= 0) heroAttack(L, 1, true);
+  if ((atkHeld || pad.atk) && L.cd <= 0 && !S.cut && S.dashT <= 0) heroAttack(L, 1, true);
 
   let slot = 0;
   heroes.forEach((h, i) => { if (i !== S.leader) updCompanion(h, dt, slot++); });
@@ -1961,7 +2325,7 @@ function update(dt) {
   // Dad's buzzing phone story detail
   {
     const D = heroes[1];
-    if (S.leader !== 1 && !S.cut && !S.trial && !(B && B.active) && !D.phone) {
+    if (S.leader !== 1 && !S.cut && !S.trial && !(B && B.active) && !D.phone && !(S.sg[3] && S.sg[3].helped)) {
       S.phoneT -= dt;
       if (S.phoneT <= 0) {
         if (enemies.some(e => !e.dead && dist(e.x, e.y, D.x, D.y) < 450)) S.phoneT = 4;
@@ -1981,7 +2345,7 @@ function update(dt) {
 
   // Campfires
   for (const c of Wd.CAMPS) {
-    if (c.i === 6 && !S.gateOpen) continue;
+    if (S.ch === 1 && c.i === 6 && !S.gateOpen) continue;
     if (c.i !== S.cp && dist(L.x, L.y, c.x, c.y) < 85) {
       S.cp = c.i;
       S.hp = maxHp();
@@ -1989,9 +2353,11 @@ function update(dt) {
       toast('Campfire! Hearts refilled and game saved.');
       SFX.fire();
       burstW(c.x, c.y, 20, '#ffb14a', 14, 160);
-      const ct = T.CAMP[c.i];
-      if (ct && !S.campSeen.includes(c.i)) {
-        S.campSeen.push(c.i);
+      addMeter(20);
+      const ct = S.ch === 1 ? T.CAMP[c.i] : T2.CAMP[S.ch] && T2.CAMP[S.ch][c.i];
+      const ck = S.ch === 1 ? c.i : S.ch * 10 + c.i;
+      if (ct && !S.campSeen.includes(ck)) {
+        S.campSeen.push(ck);
         later(0.9, () => { if (S.mode === 'play' && !S.cut) say(ct); });
       }
       save();
@@ -2024,12 +2390,12 @@ function update(dt) {
   const ri = Wd.regIdx(L.x);
   if (ri !== S.zone && !S.cut) {
     S.zone = ri;
-    S.ztitle = { n: Wd.REG[ri].name, t: 0, first: !S.themeSeen[1] && ri === 1 };
-    if (S.ztitle.first) S.themeSeen[1] = true;
+    S.ztitle = { n: Wd.REG[ri].name, t: 0, first: !S.themeSeen[S.ch] };
+    S.themeSeen[S.ch] = true;
   }
   if (S.ztitle) {
     S.ztitle.t += dt;
-    if (S.ztitle.t > 3.2) S.ztitle = null;
+    if (S.ztitle.t > 4.5) S.ztitle = null;
   }
 
   updBoss(dt);
@@ -2043,8 +2409,9 @@ function update(dt) {
     if (t.type === 'circle') {
       r3d.state.shake = Math.max(r3d.state.shake, 10);
       SFX.boom();
-      part({ wx: t.x, wy: t.y, h: 0.1, life: 0.5, max: 0.5, s: t.r, col: '#ffb36a', k: 'r' });
-      burstW(t.x, t.y, 6, '#a8743e', 12, 220);
+      const tc = t.col != null ? '#' + t.col.toString(16).padStart(6, '0') : '#ffb36a';
+      part({ wx: t.x, wy: t.y, h: 0.1, life: 0.5, max: 0.5, s: t.r, col: tc, k: 'r' });
+      burstW(t.x, t.y, 6, t.col != null ? '#f4f8ff' : '#a8743e', 12, 220);
       for (const h of heroes) if (dist(h.x, h.y, t.x, t.y) < t.r + 10) hurtHero(h, t.x, t.y);
     } else {
       const c = Math.cos(t.a), s = Math.sin(t.a);
@@ -2059,6 +2426,19 @@ function update(dt) {
   tele = tele.filter(t => !t.done);
 
   for (const s of eShots) {
+    if (s.kind === 'lob') {
+      s.age += dt;
+      const k = Math.min(1, s.age / s.T);
+      s.x = lerp(s.x0, s.tx, k); s.y = lerp(s.y0, s.ty, k);
+      if (k >= 1) {
+        s.life = 0;
+        part({ wx: s.tx, wy: s.ty, h: 0.1, life: 0.4, max: 0.4, s: s.R, col: s.ring || '#f4f8ff', k: 'r' });
+        burstW(s.tx, s.ty, 8, s.ring || '#f4f8ff', 10, 180);
+        tone(160, 0.12, 'sine', 0.06, 0, 0.6);
+        for (const h of heroes) if (!h.down && !h.trap && dist(h.x, h.y, s.tx, s.ty) < s.R + 8) hurtHero(h, s.tx, s.ty);
+      }
+      continue;
+    }
     s.x += s.vx * dt; s.y += s.vy * dt; s.life -= dt;
     if ((s.kind === 'spark' || s.kind === 'homing') && Rcomb.chance(dt * 34)) {
       part({
@@ -2083,10 +2463,7 @@ function update(dt) {
   for (const e of enemies) {
     if (e.dead) {
       e.dieT = Math.max(0, (e.dieT || 0) - dt);
-      e.resp -= dt;
-      if (e.resp <= 0 && dist(L.x, L.y, e.hx, e.hy) > 1500) {
-        Object.assign(e, { dead: false, hp: e.max, x: e.hx, y: e.hy, st: 'idle', stT: 0, bornT: 0.35, poise: 0, alt: 1, hop: 0, cd: 1 });
-      }
+      if (e.calm && e.dieT <= 0) calmWander(e, dt);
       continue;
     }
     e.t += dt; e.flash = Math.max(0, e.flash - dt); e.cd -= dt;
@@ -2147,6 +2524,82 @@ function update(dt) {
   shots = shots.filter(s => s.life > 0);
 }
 
+// ---------- Teaching in play ----------
+// Each tip shows once, when it is useful, instead of all at once before the first fight.
+function hint(key, text, force) {
+  if (S.seen['h_' + key]) return;
+  if (!force && (S.cut || (S.tipT || 0) > S.t)) return;
+  S.seen['h_' + key] = true;
+  S.tipT = S.t + 6;
+  toast(text);
+}
+function tutorHints() {
+  if (S.cut || S.ch !== 1 && S.playT < 5) return;
+  const L = lead();
+  const winding = enemies.find(e => !e.dead && e.st === 'wind' && dist(e.x, e.y, L.x, L.y) < 420);
+  if (winding) hint('roll', isTouch ? 'See the striped zone? Tap Roll to tumble out of it, or right through it!' : 'See the striped zone? Press Shift to roll out of it, or right through it!');
+  if (S.focus > 0) hint('counter', 'A perfect roll! Your very next hit counts double.');
+  if (L.combo === 2 && S.tgt) hint('combo', 'Keep swinging! Every third hit is a big finisher that knocks creatures over.');
+  if (S.meter >= 100) hint('friend', isTouch ? 'The friend meter is full! Tap Friend to call for help.' : 'The friend meter is full! Press F to call a friend.');
+  if (S.playT > 75 && !isTouch) hint('cam', 'Tip: Q and E turn the view. R puts it back.');
+  if (S.playT > 150) hint('switch', isTouch ? 'Tap Switch to change who leads: Mom throws sparkles from far away, Dad sweeps wide, ' + S.kid + ' is quick.' : 'Tab or X changes who leads: Mom throws sparkles from far away, Dad sweeps wide, ' + S.kid + ' is quick.');
+}
+
+// Chapter hazards. Each one warns first, and rolling always gets you out.
+function hazards(dt) {
+  const L = lead();
+  if (Wd.GUST) {
+    const g = S.gust || (S.gust = { t: 5, on: 0, warn: 0 });
+    const inBand = L.x > Wd.GUST.x0 && L.x < Wd.GUST.x1 && !(B && B.active) && !S.cut;
+    if (g.on > 0) {
+      g.on -= dt;
+      if (inBand) for (const h of heroes) {
+        if (h.trap || h.down > 0 || (h === L && S.dashT > 0)) continue;
+        h.y += 135 * dt;
+        Wd.collide(h, 13, S);
+      }
+      if (Rcomb.chance(dt * 24)) burstW(L.x + ran(-320, 320), L.y - ran(80, 260), 40, '#ffffff', 2, 60);
+    } else if (g.warn > 0) {
+      g.warn -= dt;
+      if (g.warn <= 0) { g.on = 1.3; whoosh(1.4, 300, 1400, 0.09, 0.8); }
+    } else if (inBand) {
+      g.t -= dt;
+      if (g.t <= 0) {
+        g.t = ran(5.5, 8.5);
+        g.warn = easy() ? 1.4 : 1.0;
+        whoosh(g.warn, 200, 500, 0.04, 1);
+        hint('gust', 'Whoooosh! Mountain gusts push you downhill. Rolling keeps you steady.');
+      }
+    }
+    if (!(B && B.active)) r3d.state.gust = g.on > 0 ? 1 : g.warn > 0 ? 0.55 : 0.12;
+  }
+  Wd.LANES.forEach((l, i) => {
+    const st = S._lanes[i];
+    if (st.k >= 0) {
+      st.k += dt / 1.6;
+      const by = st.dir > 0 ? lerp(Wd.WY0 - 200, Wd.WY1 + 200, st.k) : lerp(Wd.WY1 + 200, Wd.WY0 - 200, st.k);
+      for (const h of heroes) {
+        if (h.down > 0 || h.trap) continue;
+        if (Math.abs(h.x - l.x) < 60 && Math.abs(h.y - by) < 95) hurtHero(h, l.x, by - st.dir * 80);
+      }
+      if (st.k > 1) { st.k = -1; st.t = ran(5, 8); }
+    } else if (st.warn) {
+      st.wt -= dt;
+      if (st.wt <= 0) { st.warn = false; st.k = 0; tone(98, 0.5, 'sawtooth', 0.05, 0, 0.8); }
+    } else if (Math.abs(L.x - l.x) < 1000 && !S.cut && !(B && B.active)) {
+      st.t -= dt;
+      if (st.t <= 0) {
+        st.warn = true;
+        st.wt = easy() ? 1.7 : 1.25;
+        st.dir = Rcomb.chance(0.5) ? 1 : -1;
+        tele.push({ type: 'line', x: l.x, y: st.dir > 0 ? Wd.WY0 : Wd.WY1, a: st.dir > 0 ? Math.PI / 2 : -Math.PI / 2, len: Wd.WY1 - Wd.WY0, w: 120, t: 0, max: st.wt, silent: true, col: 0xffc040 });
+        for (let k = 0; k < 3; k++) later(k * 0.3, () => tone(880, 0.12, 'square', 0.03));
+        if (Math.abs(L.x - l.x) < 600) hint('bus', 'Crosswalk! When the lights flash and the lane is striped, step out of it. Here comes the bus!');
+      }
+    }
+  });
+}
+
 // ---------- Creature behaviour ----------
 // Every creature follows the same readable loop:
 //   chase -> wind (a tell, with the danger zone drawn on the ground) -> strike -> recover (wide open).
@@ -2155,8 +2608,22 @@ const AI = {
   acorn:  { range: 220, wind: 0.6,  rec: 0.95, cd: [1.5, 2.4] },
   slime:  { range: 210, wind: 0.62, rec: 1.0,  cd: [1.4, 2.2] },
   crow:   { range: 270, wind: 0.55, rec: 1.3,  cd: [1.9, 2.9] },
-  beetle: { range: 260, wind: 0.75, rec: 0.85, cd: [2.0, 3.0] }
+  beetle: { range: 260, wind: 0.75, rec: 0.85, cd: [2.0, 3.0] },
+  // Snowmen and Pop-Ups keep their distance and throw. The ring shows where it lands.
+  lob:    { range: 440, wind: 0.85, rec: 1.1,  cd: [2.3, 3.3] }
 };
+function calmWander(e, dt) {
+  e.t += dt;
+  if (e.t > e.wt) { e.wt = e.t + ran(2.5, 5); e.wx = e.hx + ran(-110, 110); e.wy = e.hy + ran(-110, 110); }
+  if (e.ai === 'crow') e.alt += (0 - e.alt) * Math.min(1, dt * 3);
+  const dx = e.wx - e.x, dy = e.wy - e.y, d = Math.hypot(dx, dy);
+  e.moving = d > 10;
+  if (!e.moving) return;
+  const sp = e.spd * 0.28;
+  e.x += (dx / d) * sp * dt; e.y += (dy / d) * sp * dt;
+  e.fdx = dx / d; e.fdy = dy / d;
+  if (e.ai !== 'crow') Wd.collide(e, 14, S);
+}
 function windingCount() {
   let n = 0;
   for (const e of enemies) if (!e.dead && !e.elite && (e.st === 'wind' || e.st === 'strike')) n++;
@@ -2172,7 +2639,11 @@ function beginWind(e, tg) {
   cancelTele(e);
   e.hitSet.clear();
   e.run = 0;
-  if (e.ai === 'slime') {
+  if (e.ai === 'lob') {
+    const R = el ? 110 : 72;
+    e.lx = tg.x + (tg.svx || 0) * 0.25; e.ly = tg.y + (tg.svy || 0) * 0.25;
+    e.tl = { type: 'circle', x: e.lx, y: e.ly, r: R, t: 0, max: w, silent: true, col: e.type === 'popup' ? 0xff6a5a : 0x9ac8ff };
+  } else if (e.ai === 'slime') {
     const reach = Math.min(d + 10, el ? 340 : 240);
     e.hx0 = e.x; e.hy0 = e.y;
     e.hx1 = e.x + e.cdx * reach; e.hy1 = e.y + e.cdy * reach;
@@ -2200,6 +2671,19 @@ function endStrike(e) {
 }
 function strikeStep(e, dt) {
   const el = !!e.elite, sc = e.sc || 1;
+  if (e.ai === 'lob') {
+    // One throw (an elite throws three), each landing in a marked ring.
+    const R = el ? 110 : 72, T = el ? 1.0 : 0.85, pop = e.type === 'popup';
+    const spots = el ? [[0, 0], [ran(-160, 160), ran(-160, 160)], [ran(-160, 160), ran(-160, 160)]] : [[0, 0]];
+    for (const [ox, oy] of spots) {
+      const tx = e.lx + ox, ty = e.ly + oy;
+      tele.push({ type: 'circle', x: tx, y: ty, r: R, t: 0, max: T, silent: true, col: pop ? 0xff6a5a : 0x9ac8ff });
+      eShots.push({ kind: 'lob', x: e.x, y: e.y, x0: e.x, y0: e.y, tx, ty, age: 0, T, R, life: 9, r: 14, vx: 0, vy: 0, sp: 0, col: pop ? 0xff5a5a : 0xf4f8ff, ring: pop ? '#ffb0a8' : '#f4f8ff', arc: 2.6 });
+    }
+    if (dist(e.x, e.y, lead().x, lead().y) < 700) { if (pop) tone(1400, 0.08, 'sine', 0.04); else SFX.swing(); }
+    endStrike(e);
+    return;
+  }
   if (e.ai === 'slime') {
     const k = Math.min(1, e.stT / e.leapT);
     e.x = lerp(e.hx0, e.hx1, k);
@@ -2274,9 +2758,11 @@ function enemyAI(e, dt) {
   }
   if (e.st !== 'chase') {
     setSt(e, 'chase');
-    if (!S.seen['sp_' + e.ai] && dist(e.x, e.y, lead().x, lead().y) < 420) {
-      S.seen['sp_' + e.ai] = true;
-      toast((SPECIES[e.ai] || SPECIES.slime).tip);
+    // One creature tip at a time; the others wait for their next turn to charge in.
+    if (!S.seen['sp_' + e.type] && (S.tipT || 0) <= S.t && dist(e.x, e.y, lead().x, lead().y) < 420) {
+      S.seen['sp_' + e.type] = true;
+      S.tipT = S.t + 7;
+      toast(speciesOf(e).tip);
     }
   }
   const dx = tg.x - e.x, dy = tg.y - e.y, d = Math.hypot(dx, dy) || 1;
@@ -2296,6 +2782,14 @@ function enemyAI(e, dt) {
     e.y += (ty / tl) * e.spd * dt;
     e.fdx = ux; e.fdy = uy;
     e.moving = true;
+    return;
+  }
+  if (e.ai === 'lob') {
+    // Hang back at throwing distance, and sidestep.
+    if (d < 250) moveEnemy(e, e.x - ux * 80, e.y - uy * 80, e.spd, dt, 0);
+    else if (d > 380) moveEnemy(e, tg.x, tg.y, e.spd, dt, 0);
+    else moveEnemy(e, e.x - uy * e.orb * 60, e.y + ux * e.orb * 60, e.spd * 0.4, dt, 0);
+    e.fdx = ux; e.fdy = uy;
     return;
   }
   if (e.ai === 'slime') {
@@ -2378,17 +2872,6 @@ function syncActors3D(t) {
     }
   });
 
-  // Cabin Friends
-  for (const id in Wd.FRIEND_SPOTS) {
-    const rig = friendRigs[id];
-    if (!rig) continue;
-    const [fx, fy] = Wd.FRIEND_SPOTS[id];
-    rig.root.visible = !(summon && summon.f.id === id);
-    if (rig.root.visible) {
-      rig.root.position.set(to3X(fx), hAt(fx, fy), to3Z(fy));
-      rig.update({ mv: 0, w: t * 3, atk: 0, dir: [0, 1] }, false, 0, 0, t);
-    }
-  }
 
   // Enemies (only nearby within 3200 units are shown to keep draw crisp & fast)
   const lx = lead().x;
@@ -2407,16 +2890,19 @@ function syncActors3D(t) {
       enemyRigs.set(e, rig);
     }
     seenEnemies.add(e);
-    const vis = (!e.dead || e.dieT > 0) && Math.abs(e.x - lx) < 1900;
+    const vis = (!e.dead || e.dieT > 0 || e.calm) && Math.abs(e.x - lx) < 1900;
     rig.root.visible = vis;
     if (vis) {
       rig.root.position.set(to3X(e.x), hAt(e.x, e.y), to3Z(e.y));
-      rig.update(0.016, e);
+      // A calmed creature is drawn as if it were alive: small, quiet, without its worry.
+      if (e.calm && e.dieT <= 0) { e.dead = false; rig.update(0.016, e); e.dead = true; rig.root.scale.setScalar(0.82); }
+      else { rig.update(0.016, e); rig.root.scale.setScalar(1); }
       if (rig.worryCharm) {
         rig.worryCharm.rotation.y = t * 2.2;
         rig.worryCharm.position.y = rig.height + 0.3 + Math.sin(t * 3 + e.hx) * 0.08;
         rig.worryCharm.visible = !e.dead;
       }
+      if (e.calm && e.dieT <= 0 && Rcomb.chance(0.0025)) heartsFx(e.x, e.y, 1);
     }
   }
   for (const [e, rig] of enemyRigs) {
@@ -2427,6 +2913,45 @@ function syncActors3D(t) {
   }
 
   // Bosses
+  const sb = saga.ST.boss || (B && B.kind === 'saga' ? B : null);
+  for (const k of ['saga', 'weight']) {
+    const rig = bossRigs[k];
+    if (!rig) continue;
+    const show = !!sb && (k === 'saga' ? sb.sub !== 'weight' : sb.sub === 'weight' && (sb.active || saga.ST.secretOn));
+    rig.root.visible = show;
+    if (show) {
+      rig.root.position.set(to3X(sb.x), hAt(sb.x, sb.y), to3Z(sb.y));
+      rig.update(sb, lead().x, lead().y);
+    }
+  }
+  // Esper, fighting beside the family.
+  const P = saga.pup, hat = S.up.hats.length ? S.up.hats[S.up.hats.length - 1] : null;
+  if (pupRig) {
+    pupRig.root.visible = P.on;
+    if (P.on) {
+      pupRig.setHat(hat);
+      pupRig.root.position.set(to3X(P.x), hAt(P.x, P.y), to3Z(P.y));
+      P.w += P.moving ? 0.25 : 0;
+      pupRig.update(P.w, P.moving, P.hop, t, Math.atan2(P.dir[0], P.dir[1]), 1);
+    }
+  }
+  if (dogRig) dogRig.setHat(S.ch > 1 || S.rescued ? hat : null);
+  // The friends: at the cabin in Chapter 1, and around the family at the very end.
+  for (const id in friendRigs) {
+    const rig = friendRigs[id];
+    const fin = saga.ST.friends.find(f => f.id === id);
+    const spot = fin ? [fin.x, fin.y] : S.ch === 1 && Wd.FRIEND_SPOTS[id] ? Wd.FRIEND_SPOTS[id] : null;
+    rig.root.visible = !!spot && !(summon && summon.f.id === id);
+    if (rig.root.visible) {
+      rig.root.position.set(to3X(spot[0]), hAt(spot[0], spot[1]), to3Z(spot[1]));
+      rig.update({ mv: 0, w: t * 3, atk: 0, dir: fin ? [1, 0] : [0, 1] }, false, 0, 0, t);
+    }
+  }
+  if (phoneProp) {
+    const ph = saga.ST.phone;
+    phoneProp.visible = !!ph && S.ch === 3;
+    if (ph) { phoneProp.position.set(to3X(ph.x), hAt(ph.x, ph.y) + 0.03, to3Z(ph.y)); phoneProp.rotation.y = 0.6; }
+  }
   if (bossRigs.king && KB) {
     bossRigs.king.root.visible = !KB.beaten;
     if (bossRigs.king.root.visible) {
@@ -2500,7 +3025,7 @@ function drawHUD(dt) {
 
   if (S.flash > 0) {
     S.flash = Math.max(0, S.flash - dt * 0.7);
-    ctx.fillStyle = `rgba(255,255,255,${S.flash})`;
+    ctx.fillStyle = `rgba(255,255,255,${S.flash * (S.comfort ? S.comfort.flash : 1)})`;
     ctx.fillRect(0, 0, W, H);
   }
 
@@ -2516,15 +3041,16 @@ function drawHUD(dt) {
     if (e.dead || Math.abs(e.x - L.x) > 1400) continue;
     const awake = e.st !== 'idle';
     if (!(e.elite || awake || e.hp < e.max)) continue;
-    const p = r3d.projectToScreen(e.x, e.y, (e.ai === 'crow' ? 0.9 + 1.2 * (e.alt ?? 1) : e.ai === 'acorn' ? 1.3 : 1.15) * (e.sc || 1) + 0.25);
+    const rh = enemyRigs.get(e)?.height || 1.1;
+    const p = r3d.projectToScreen(e.x, e.y, e.ai === 'crow' ? (0.9 + 1.2 * (e.alt ?? 1)) * (e.sc || 1) + 0.25 : rh + 0.3);
     if (!p.visible) continue;
     if (e.elite) {
       txt(e.name, p.x, p.y - 14, 14, '#ffe9a8', 'center', 700, 4);
       ctx.fillStyle = 'rgba(24,18,48,.7)'; rr(p.x - 34, p.y - 3, 68, 7, 3.5);
       ctx.fillStyle = '#ffb24a'; rr(p.x - 33, p.y - 2, 66 * Math.max(0, e.hp / e.max), 5, 2.5);
     } else {
-      // Say what it is, so nobody has to guess.
-      txt(speciesName(e), p.x, p.y - 9, 11.5, e.dark ? '#e0d0ff' : '#fff8e7', 'center', 600, 3.5);
+      // Say what it is, so nobody has to guess; once the fight is on, the bar alone leaves room for the hit numbers.
+      if (e.hp >= e.max) txt(speciesName(e), p.x, p.y - 9, 11.5, e.dark ? '#e0d0ff' : '#fff8e7', 'center', 600, 3.5);
       if (e.hp < e.max) {
         ctx.fillStyle = 'rgba(24,18,48,.65)'; rr(p.x - 17, p.y - 1, 34, 5, 2.5);
         ctx.fillStyle = '#ff7a6a'; rr(p.x - 16, p.y, 32 * Math.max(0, e.hp / e.max), 3, 1.5);
@@ -2532,7 +3058,7 @@ function drawHUD(dt) {
     }
   }
   if (B && !B.beaten && Math.abs(B.x - L.x) < 1600) {
-    const p = r3d.projectToScreen(B.x, B.y, B.kind === 'king' ? 3.8 : 6.4);
+    const p = r3d.projectToScreen(B.x, B.y, B.kind === 'king' ? 3.8 : ({ squall: 7.2, screen: 9, weight: 7 })[B.sub] || 6.4);
     if (p.visible) {
       ctx.fillStyle = '#b83a32';
       rr(p.x - 30, p.y - 11, 60, 22, 11);
@@ -2545,9 +3071,11 @@ function drawHUD(dt) {
       if (p.visible) {
         ctx.font = '600 13px Fredoka, sans-serif';
         const sw = ctx.measureText(sg.t).width + 18;
+        // Keep the whole sign on screen.
+        const sx = clamp(p.x, sw / 2 + 6, W - sw / 2 - 6);
         ctx.fillStyle = 'rgba(138, 90, 50, 0.94)';
-        rr(p.x - sw / 2, p.y - 13, sw, 26, 8);
-        txt(sg.t, p.x, p.y, 13, '#fff8e7', 'center', 600);
+        rr(sx - sw / 2, p.y - 13, sw, 26, 8);
+        txt(sg.t, sx, p.y, 13, '#fff8e7', 'center', 600);
       }
     }
   }
@@ -2575,15 +3103,18 @@ function drawHUD(dt) {
     ctx.restore();
   }
 
-  // Top-left compact HUD pill
+  // Top-left panel: the family's hearts, who leads, the others, and the friend meter. Every row says what it is.
   const short = H < 480, narrow = W < 640 || short, mh = maxHp(), x0 = 10, y0 = 10, bossOn = B && B.active && !B.beaten;
-  const btnW = 10 + 2 * 44 + 16;
+  const btnW = 10 + 3 * 44 + 16;
   const availW = Math.min(narrow ? 240 : 310, W - btnW - x0 - 4);
   let hs = narrow ? 16 : 19, per;
   for (;;) { per = Math.max(5, Math.floor((availW - 20) / (hs + 4))); if (Math.ceil(mh / per) <= 2 || hs <= 11) break; hs -= 2; }
   const gap = hs + 4, rows = Math.ceil(mh / per), lh = short ? 18 : 21;
-  const pw = Math.max(Math.min(mh, per) * gap + 20, narrow ? 180 : 218);
-  const ph = rows * gap + 12 + lh * 3 + (S.friendsMet ? lh + 4 : 0);
+  const others = heroes.filter((_, i) => i !== S.leader);
+  ctx.font = '600 10.5px Fredoka, sans-serif';
+  const compW = others.reduce((w, h) => w + ctx.measureText(h.p.name).width + 8 + compMax() * 10 + 12, 12);
+  const pw = Math.max(Math.min(mh, per) * gap + 20, narrow ? 180 : 218, compW + 6);
+  const ph = rows * gap + 12 + lh * 2 + (S.friendsMet ? lh + 4 : 0);
 
   ctx.fillStyle = 'rgba(255,248,231,.9)';
   rr(x0, y0, pw, ph, 17);
@@ -2599,27 +3130,22 @@ function drawHUD(dt) {
   }
 
   let y = y0 + 10 + rows * gap + 8;
-  txt('Lv ' + S.lvl, x0 + 12, y + 2, narrow ? 14 : 16, '#2f6b45', 'left', 700);
-  const bx = x0 + (narrow ? 60 : 66), bw = pw - (bx - x0) - 14;
-  ctx.fillStyle = '#e8dcc0'; rr(bx, y - 2, bw, 7, 3.5);
-  ctx.fillStyle = '#7cc46a'; rr(bx, y - 2, Math.max(4, bw * clamp(S.xp / xpNeed(S.lvl), 0, 1)), 7, 3.5);
-
-  y += lh;
   ctx.fillStyle = L.p.col; circ(x0 + 18, y, 5.5);
+  txt(L.p.name + ' leads · ' + ({ mom: 'Sparkle Shot', dad: 'Staff Sweep', kid: 'Brave Blade' })[L.id], x0 + 29, y, narrow ? 12.5 : 13.5, '#4a4234', 'left', 600);
   {
     let cx = x0 + 12;
-    heroes.forEach((h, i) => {
-      if (i === S.leader) return;
+    for (const h of others) {
       ctx.fillStyle = h.p.col; circ(cx + 4, y + lh, 4); cx += 11;
+      txt(h.p.name, cx, y + lh, 10.5, '#6a5e4a', 'left', 600);
+      cx += ctx.measureText(h.p.name).width + 6;
+      if (h.down > 0) { txt('needs a hug!', cx, y + lh, 10.5, '#a0402a', 'left', 700); cx += 70; continue; }
       for (let k = 0; k < compMax(); k++) {
         ctx.fillStyle = k < h.hp ? '#ef4b5c' : 'rgba(150,80,80,.25)';
-        heart(cx + k * 10, y + lh - 4.5, 8.5);
+        heart(cx + 4 + k * 10, y + lh - 4.5, 8.5);
       }
-      if (h.down > 0) txt('needs help', cx, y + lh, 10, '#a0402a', 'left', 600);
       cx += compMax() * 10 + 12;
-    });
+    }
   }
-  txt(L.p.name + ' leads · ' + ({ mom: 'Sparkle Shot', dad: 'Staff Sweep', kid: 'Brave Blade' })[L.id], x0 + 29, y, narrow ? 12.5 : 13.5, '#4a4234', 'left', 500);
   y += lh;
 
   if (S.friendsMet) {
@@ -2631,38 +3157,47 @@ function drawHUD(dt) {
     txt(full ? `Friend ready! (${isTouch ? 'Friend' : 'F'})` : 'Friend meter', x0 + pw / 2, y, 10.5, '#2b2a26', 'center', 600);
   }
 
-  // Compact treasure & memory pill
+  // Treasure and memories, with words when there is room.
   const cwl = chests.filter(c => !c.gold), cgl = chests.filter(c => c.gold), gk = goldOk(), df = Math.round(S.up.def * 100);
-  const cw = (gk ? 142 : 82) + 70 + (df ? 52 : 0), pillOn = !(short && bossOn);
+  const memIn = Wd.MEMS.filter(m => S.mems.includes(m.id)).length;
+  const items = [['#a8643a', (narrow ? '' : 'Chests ') + cwl.filter(c => c.open).length + '/' + cwl.length, '#4a4234', 'box']];
+  if (gk && cgl.length) items.push(['#f2b632', (narrow ? '' : 'Gold ') + cgl.filter(c => c.open).length + '/' + cgl.length, '#8a5a00', 'box']);
+  items.push(['#b48cff', (narrow ? '' : 'Memories ') + memIn + '/' + Wd.MEMS.length, '#5a3a8a', 'star']);
+  if (df) items.push(['#2f5a8a', (narrow ? '' : 'Armor ') + df + '%', '#2f5a8a', 'shield']);
+  ctx.font = '600 12.5px Fredoka, sans-serif';
+  const cw = items.reduce((w, it) => w + 22 + ctx.measureText(it[1]).width + 10, 10);
+  const pillOn = !(short && bossOn);
   const cx0 = short ? x0 + pw + 8 : x0, cy = short ? y0 : y0 + ph + 8;
   if (pillOn) {
     ctx.fillStyle = 'rgba(255,248,231,.9)';
     rr(cx0, cy, cw, 28, 14);
-    ctx.fillStyle = '#a8643a'; rr(cx0 + 11, cy + 9, 14, 10, 2);
-    txt(cwl.filter(c => c.open).length + '/' + cwl.length, cx0 + 30, cy + 14, 13, '#4a4234', 'left', 600);
-    if (gk) {
-      ctx.fillStyle = '#f2b632'; rr(cx0 + 78, cy + 9, 14, 10, 2);
-      txt(cgl.filter(c => c.open).length + '/' + cgl.length, cx0 + 97, cy + 14, 13, '#8a5a00', 'left', 600);
-    }
-    const mx = cx0 + cw - 62 - (df ? 52 : 0);
-    ctx.fillStyle = '#b48cff'; star(mx, cy + 14, 6.5);
-    txt(Wd.MEMS.filter(m => S.mems.includes(m.id)).length + '/' + Wd.MEMS.length, mx + 10, cy + 14, 13, '#5a3a8a', 'left', 600);
-    if (df) {
-      txt('🛡 ' + df + '%', cx0 + cw - 48, cy + 14, 12.5, '#2f5a8a', 'left', 600);
+    let ix = cx0 + 11;
+    for (const [ic, label, tc, kind] of items) {
+      ctx.fillStyle = ic;
+      if (kind === 'box') rr(ix, cy + 9, 14, 10, 2);
+      else if (kind === 'star') star(ix + 7, cy + 14, 6.5);
+      else { ctx.beginPath(); ctx.moveTo(ix + 2, cy + 8); ctx.lineTo(ix + 12, cy + 8); ctx.lineTo(ix + 12, cy + 14); ctx.quadraticCurveTo(ix + 12, cy + 19, ix + 7, cy + 21); ctx.quadraticCurveTo(ix + 2, cy + 19, ix + 2, cy + 14); ctx.fill(); }
+      txt(label, ix + 19, cy + 14, 12.5, tc, 'left', 600);
+      ix += 22 + ctx.measureText(label).width + 10;
     }
   }
 
   // Trail progress / Boss bar / Toasts
   const gapL = x0 + pw + 8 + (short && pillOn ? cw + 8 : 0), gapW = W - btnW - gapL, stackB = short ? y0 + ph : cy + 28;
-  let tcx = W / 2, tmax = Math.min(W - 24, 620), ty = narrow ? stackB + 12 : 66;
+  const side = x0 + Math.max(pw, pillOn && !short ? cw : 0) + 12;
+  let tcx = W / 2, tmax = Math.min(620, W - 2 * side), ty = 66;
+  if (tmax < 300) { tmax = Math.min(W - 24, 620); ty = stackB + 12; }
   if (short) { tcx = (x0 + pw + W) / 2; tmax = W - (x0 + pw) - 24; ty = 62; }
 
-  if (!bossOn && gapW >= 200 && !short) {
-    const pw2 = Math.min(320, gapW - 46), px = gapL + (gapW - pw2) / 2, py = 28;
-    ctx.fillStyle = 'rgba(255,248,231,.9)'; rr(px - 16, py - 14, pw2 + 36, 28, 14);
+  if (!bossOn && gapW >= 260 && !short) {
+    // The trail: from the first campfire to where Esper is heading. Dots mark each new region.
+    const pw2 = Math.min(300, gapW - 110), px = gapL + (gapW - pw2) / 2 + 22, py = 28;
+    ctx.fillStyle = 'rgba(255,248,231,.9)'; rr(px - 60, py - 14, pw2 + 88, 28, 14);
+    txt('Trail', px - 48, py, 11.5, '#6a5e4a', 'left', 700);
     ctx.fillStyle = '#ddd0b0'; rr(px, py - 2, pw2, 4, 2);
-    const rg = Wd.REG.slice(1), x00 = rg[0].x0, span = 8500;
-    rg.forEach(r => { ctx.fillStyle = r.g[0]; circ(px + ((r.x0 - x00) / span) * pw2, py, 4); });
+    const x00 = Wd.CAMPS[0].x, span = Math.max(1000, Wd.ARENA.cx - x00);
+    Wd.REG.forEach(r => { if (r.x0 > x00 && r.x0 < x00 + span) { ctx.fillStyle = r.g[1]; circ(px + ((r.x0 - x00) / span) * pw2, py, 4); } });
+    ctx.fillStyle = '#b0765c'; heart(px + pw2 + 2, py - 6, 12);
     const fx = px + clamp((L.x - x00) / span, 0, 1) * pw2;
     ctx.fillStyle = '#fff'; circ(fx, py, 8.5);
     ctx.fillStyle = L.p.col; circ(fx, py, 6);
@@ -2673,6 +3208,7 @@ function drawHUD(dt) {
     const fs = bw2 < 330 ? 13 : 15.5, lv = 'LEVEL ' + B.lvl;
     ctx.fillStyle = 'rgba(255,248,231,.94)'; rr(bx2, by, bw2, 50, 17);
     let nm = B.name.split(',')[0];
+    if (B.sub === 'squall') nm += ' · storm ' + Math.round(B.storm) + '%';
     txt(nm, bx2 + 16, by + 16, fs, '#5b3b22', 'left', 600);
     txt(lv, bx2 + bw2 - 16, by + 16, fs, '#d6453a', 'right', 700);
     ctx.fillStyle = '#e8dcc0'; rr(bx2 + 14, by + 30, bw2 - 28, 11, 5.5);
@@ -2702,26 +3238,36 @@ function drawHUD(dt) {
   }
   toasts = toasts.filter(t => t.life > 0);
 
-  if (S.ztitle && !bossOn) {
-    const t = S.ztitle.t, a = t < 0.5 ? t / 0.5 : t > 2.4 ? Math.max(0, (3.2 - t) / 0.8) : 1;
-    const zs = Math.min(narrow ? 28 : 42, W * 0.075);
-    const zy = Math.max(short ? H * 0.48 : H * 0.34, toastB + zs * 0.9);
+  // Region names arrive as a small banner in a corner, never over the fight.
+  if (S.ztitle && !bossOn && S.mode === 'play') {
+    const t = S.ztitle.t, a = t < 0.4 ? t / 0.4 : t > 3.7 ? Math.max(0, (4.5 - t) / 0.8) : 1;
+    const zs = narrow ? 17 : 20;
+    ctx.font = `700 ${zs}px Fredoka, sans-serif`;
+    const w1 = ctx.measureText(S.ztitle.n).width;
+    ctx.font = '500 12px Fredoka, sans-serif';
+    const w2 = Math.max(ctx.measureText(Wd.TITLE).width, S.ztitle.first ? ctx.measureText(Wd.THEME).width : 0);
+    const bw = Math.max(w1, w2) + 28, bh = S.ztitle.first ? zs + 40 : zs + 24;
+    // Bottom-left corner, sliding in, well away from the fight and the tips.
+    const bx = 14 - (1 - Math.min(1, t / 0.4)) * 30, by = H - bh - (isTouch ? 170 : 18);
     ctx.save();
     ctx.globalAlpha = a;
-    txt(S.ztitle.n, W / 2, zy, zs, '#fff8e7', 'center', 700, 8);
-    txt(CHN[1], W / 2, zy + zs * 0.95, Math.max(13, zs * 0.44), '#fff8e7', 'center', 500, 5);
-    if (S.ztitle.first) txt(THEME[1], W / 2, zy + zs * 0.95 + Math.max(18, zs * 0.6), Math.max(12, zs * 0.38), '#ffe9b0', 'center', 500, 4);
+    ctx.fillStyle = 'rgba(28,24,44,.62)';
+    rr(bx, by, bw, bh, 12);
+    txt(S.ztitle.n, bx + 14, by + 6 + zs / 2, zs, '#fff8e7', 'left', 700);
+    txt(Wd.TITLE, bx + 14, by + zs + 13, 12, '#e8dcc0', 'left', 500);
+    if (S.ztitle.first) txt(Wd.THEME, bx + 14, by + zs + 29, 12, '#ffe9b0', 'left', 500);
     ctx.restore();
   }
 
   $('tFriend').style.display = S.friendsMet || S.askPrompt ? 'block' : 'none';
-  $('tFriend').textContent = S.askPrompt ? 'Ask' : 'Friend';
+  $('tFriend').textContent = S.askPrompt ? S.askBtn || 'Ask' : 'Friend';
   $('tFriend').classList.toggle('ready', S.meter >= 100 || S.askPrompt);
 
   if (S.askPrompt && S.mode === 'play') {
     const a = 0.75 + 0.25 * Math.sin(S.t * 6);
-    const msg = isTouch ? 'Tap Ask to ask for help' : 'Press F to ask for help';
-    const w = 260, hh = 42, px = W / 2, py = H - (isTouch ? 280 : 120);
+    const msg = S.askMsg || (isTouch ? 'Tap Ask to ask for help' : 'Press F to ask for help');
+    ctx.font = '700 18px Fredoka, sans-serif';
+    const w = Math.min(W - 20, Math.max(260, ctx.measureText(msg).width + 40)), hh = 42, px = W / 2, py = Math.max(toastB + 8, H - (isTouch ? 280 : 120));
     ctx.save();
     ctx.globalAlpha = a;
     ctx.fillStyle = '#b48cff';
@@ -2743,6 +3289,7 @@ function frame(now) {
   else if (S.slow > 0) { S.slow -= dt; dt *= 0.3; }
 
   try {
+    pollPad();
     if (S.mode !== 'pause') S.t += dt;
 
     if (S.mode === 'title') {
@@ -2783,6 +3330,8 @@ function frame(now) {
 
     const tb = S.mode === 'play' ? 'grid' : 'none';
     if (tbtns.style.display !== tb) tbtns.style.display = tb;
+    const mapOff = !(S.maxCh > 1 && S.mode === 'play');
+    if ($('bMap').hidden !== mapOff) $('bMap').hidden = mapOff;
 
     summons3d.update(!S.pro && summon ? summon : null, S.mode === 'pause' ? 0 : rdt, Wd);
     if (S.pro) {
@@ -2796,6 +3345,8 @@ function frame(now) {
 
       S._chests = chests;
       S._goldOk = goldOk();
+      S._lead = L;
+      S._screenCalm = !!(S.sg[3] && S.sg[3].helped);
       const nearLights = props3d.updateWorldProps(S.t, S, to3X(L.x), to3Z(L.y));
       syncActors3D(S.t);
       fx3d.sync(Wd, S, { tele, shots, eShots, slashes, pickups, parts, target: S.mode === 'play' && !S.cut ? S.tgt : null }, S.t);
@@ -2803,11 +3354,12 @@ function frame(now) {
       const curReg = Wd.REG[Wd.regIdx(L.x)];
       r3d.updateAtmosphere(rdt, S.t, L.x, curReg.id, fearScale(), nearLights);
 
-      const creekProx = clamp(1 - Math.abs(L.x - Wd.creekX(L.y)) / 900, 0, 1);
+      const creekProx = Wd.creekX ? clamp(1 - Math.abs(L.x - Wd.creekX(L.y)) / 900, 0, 1) : 0;
       const activeCamp = Wd.CAMPS.find(c => dist(L.x, L.y, c.x, c.y) < 350);
       const campProx = activeCamp ? clamp(1 - dist(L.x, L.y, activeCamp.x, activeCamp.y) / 350, 0, 1) : 0;
       updateAmbience({
-        biome: curReg.id,
+        biome: S.ch === 2 ? 'snow' : S.ch === 3 ? 'city' : curReg.id,
+        stormLevel: B && B.sub === 'squall' && B.active ? B.storm / 100 : (r3d.state.gust || 0) * 0.5,
         creekProx,
         campProx,
         bossActive: bossOn,
@@ -2838,6 +3390,23 @@ function frame(now) {
 
 // ---------- Boot ----------
 S.t = 0;
+S.comfort = loadComfort();
+applyComfort();
+saga.initSaga({
+  S, heroes, dog, r3d, SFX, T2, isTouch, STONE_SVG, CHEST_SVG,
+  get Wd() { return Wd; },
+  lead, easy, dmgRaw, dmgFor, maxHp, rebuildUp, save, say, popup, toast, later, floatText, burstW, heartsFx, tone,
+  whoosh: () => whoosh(0.55, 500, 2200, 0.06, 1),
+  shake: n => { r3d.state.shake = Math.max(r3d.state.shake, n); },
+  eShot: o => eShots.push(o),
+  tele: o => tele.push(o),
+  clearHaz: () => { tele = []; eShots = []; },
+  enemies: () => enemies,
+  addEnemy: e => enemies.push(e),
+  mkEnemy, ran, chance: p => Rcomb.chance(p), hurt, endTrial,
+  setBoss: b => { B = b; }, getBoss: () => B,
+  nearestTarget, hitBoss, hitEnemy, snapCam, placeParty, showEnd, epilogue
+});
 initRun(null, 'Soren', 'easy', $('seedInput').value);
 {
   const sv = loadSave();
@@ -2850,9 +3419,10 @@ initRun(null, 'Soren', 'easy', $('seedInput').value);
 if (location.hash === '#debug') {
   window.__G = {
     S, heroes, get B() { return B; }, get KB() { return KB; }, get BB() { return BB; },
-    chests, dog, get enemies() { return enemies; }, get Wd() { return Wd; },
+    dog, get enemies() { return enemies; }, get Wd() { return Wd; },
     r3d, callFriend, save, loadWorld, hitBoss, rebuildUp, toast, endPrologue, askHelp,
-    startSummon, FRIENDS, get summon() { return summon; }
+    startSummon, FRIENDS, get summon() { return summon; },
+    saga, goChapter, get tele() { return tele; }, get eShots() { return eShots; }, openChest, get chests() { return chests; }
   };
 }
 requestAnimationFrame(frame);

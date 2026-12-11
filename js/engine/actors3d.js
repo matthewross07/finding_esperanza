@@ -1,4 +1,5 @@
 // Every character in the game, built from a handful of flat-shaded shapes.
+import { SPECIES23, PAL23, buildSpecies23 } from './creatures23.js';
 // Rule of the style: one clear silhouette, three or four colours, one thing that glows.
 
 export const PEOPLE = {
@@ -28,7 +29,8 @@ export const SPECIES = {
   acorn:  { name: 'Bristle Boar', tip: 'Bristle Boar. It paws the ground, then charges in a straight line. Step aside, then strike.' },
   slime:  { name: 'Bog Toad',     tip: 'Bog Toad. It squashes down, then leaps. Get out of the ring before it lands.' },
   crow:   { name: 'Dusk Crow',    tip: 'Dusk Crow. It circles, climbs, then dives. After a dive it sits dazed on the ground.' },
-  beetle: { name: 'Horn Beetle',  tip: 'Horn Beetle. Its shell shrugs off hits from the front. A third-swing finisher flips it over.' }
+  beetle: { name: 'Horn Beetle',  tip: 'Horn Beetle. Its shell shrugs off hits from the front. A third-swing finisher flips it over.' },
+  ...SPECIES23
 };
 
 const TAU = Math.PI * 2;
@@ -54,7 +56,7 @@ function starTexture(THREE) {
   return _starTex;
 }
 
-function kit(THREE) {
+export function kit(THREE) {
   const flat = (color, o = {}) => new THREE.MeshStandardMaterial({
     color, roughness: 1, metalness: 0, flatShading: true,
     emissive: o.em ?? 0x000000, emissiveIntensity: o.ei ?? 0,
@@ -98,7 +100,7 @@ function kit(THREE) {
   return { flat, lit, m, G, ico, box, cone, cyl, disc, ring, glint };
 }
 
-function turnToward(obj, target, rate = 0.3) {
+export function turnToward(obj, target, rate = 0.3) {
   let df = target - obj.rotation.y;
   while (df > Math.PI) df -= TAU;
   while (df < -Math.PI) df += TAU;
@@ -661,6 +663,30 @@ export function createDogRig(THREE) {
   tail.add(m(ico(0.065, 0), copper, 0, 0.02, -0.02));
   pivot.add(tail);
 
+  // Hats from the golden chests: a party hat, a crown, a bobble hat for the snow.
+  const hats = {};
+  const mkHat = kind => {
+    const h = G(0, 0.13, 0.02);
+    if (kind === 'party') {
+      const c = m(cone(0.07, 0.2, 8), flat(0xff6a9a), 0, 0.09, 0);
+      h.add(c, m(ico(0.03, 0), flat(0xffe060), 0, 0.2, 0), m(cyl(0.072, 0.072, 0.02, 8), flat(0x6ac8ff), 0, 0.0, 0));
+      h.rotation.z = -0.25;
+    } else if (kind === 'crown') {
+      h.add(m(cyl(0.08, 0.075, 0.05, 8), flat(0xf6c844, { em: 0x8a5a00, ei: 0.5 })));
+      for (let i = 0; i < 5; i++) { const a = (i / 5) * TAU; h.add(m(cone(0.022, 0.07, 4), flat(0xf6c844, { em: 0x8a5a00, ei: 0.5 }), Math.cos(a) * 0.065, 0.05, Math.sin(a) * 0.065)); }
+      h.add(m(new THREE.OctahedronGeometry(0.02, 0), lit(0xff4a6a), 0, 0.02, 0.08));
+    } else {
+      h.add(m(new THREE.SphereGeometry(0.1, 8, 5, 0, TAU, 0, Math.PI / 2), flat(0x4a8ae8)), m(cyl(0.1, 0.1, 0.03, 8), flat(0xf6f0e6)), m(ico(0.04, 0), flat(0xf6f0e6), 0, 0.11, 0));
+    }
+    h.visible = false;
+    head.add(h);
+    return h;
+  };
+  function setHat(kind) {
+    if (kind && !hats[kind]) hats[kind] = mkHat(kind);
+    for (const k in hats) hats[k].visible = k === kind;
+  }
+
   function update(w, moving, hop = 0, t = 0, yaw = 0, alpha = 1) {
     const g = moving ? w * 1.4 : 0;
     const sw = moving ? Math.sin(g) * 0.75 : 0;
@@ -678,7 +704,7 @@ export function createDogRig(THREE) {
     pivot.scale.setScalar(0.6 + 0.4 * sc);
     root.visible = alpha > 0.02;
   }
-  return { root, update };
+  return { root, update, setHat };
 }
 
 // ---------------------------------------------------------------- creatures
@@ -700,8 +726,9 @@ export function createEnemyRig(THREE, e) {
   const { flat, lit, m, G, ico, box, cone, cyl } = K;
   const root = G();
   const sc = e.sc || 1;
-  const ai = PAL[e.ai] ? e.ai : 'slime';
-  const P = (e.dark ? PAL_DARK : PAL)[ai];
+  const ai = PAL[e.ai] || e.ai === 'lob' ? e.ai : 'slime';
+  const isNew = !!PAL23[e.type];
+  const P = isNew ? PAL23[e.type] : (e.dark ? PAL_DARK : PAL)[ai];
 
   const shadow = K.disc(0.42 * sc, 0x1a1238, 0.24);
   root.add(shadow);
@@ -726,9 +753,15 @@ export function createEnemyRig(THREE, e) {
   const goldM = flat(0xf6c844, { em: 0x8a5a00, ei: 0.4 });
   const ivory = flat(0xfff4dc);
   const glint = K.glint(0xffffff);
-  const parts = {};
+  let parts = {};
+  let newHeight = 0;
 
-  if (ai === 'acorn') {
+  if (isNew) {
+    const b = buildSpecies23(THREE, K, e, pose, { bodyM, bellyM, darkM, eyeM, goldM, tr, P });
+    parts = b.parts;
+    newHeight = b.height;
+    glint.position.set(0, b.glintY, b.glintZ);
+  } else if (ai === 'acorn') {
     // BRISTLE BOAR: barrel body, flat pink snout, two big tusks, a mohawk of bristles.
     const barrel = m(ico(0.4, 1), bodyM, 0, 0.52, -0.02);
     barrel.scale.set(0.88, 0.84, 1.22);
@@ -937,14 +970,31 @@ export function createEnemyRig(THREE, e) {
     let py = 0, rx = 0, rz = 0, sx = 1, sy = 1, sz = 1, pz = 0;
     const hop = s.hop || 0;
 
-    if (ai === 'acorn') {
+    if (ai === 'lob') {
+      // Keeps its distance; leans back to throw, then whips forward.
+      py = Math.abs(Math.sin(t * 3)) * 0.04;
+      if (parts.arm) parts.arm.rotation.z = 0.3 + Math.sin(t * 2) * 0.1;
+      if (parts.ball) parts.ball.visible = st !== 'recover';
+      if (parts.spring) { parts.spring.scale.y = 1; parts.head.position.y = 0.85 + Math.sin(t * 5) * 0.03; }
+      if (wind) {
+        rx = -0.2 * ease(p);
+        if (parts.arm) parts.arm.rotation.z = 0.3 + 1.6 * ease(p);
+        if (parts.spring) { parts.spring.scale.y = 1 - 0.6 * ease(p); parts.head.position.y = 0.85 - 0.24 * ease(p); }
+      } else if (st === 'strike' || (st === 'recover' && p < 0.25)) {
+        rx = 0.22;
+        if (parts.arm) parts.arm.rotation.z = -0.9;
+        if (parts.spring) { parts.spring.scale.y = 1.5; parts.head.position.y = 1.1; }
+      } else if (st === 'stun') rz = Math.sin(t * 7) * 0.14;
+      parts.head.rotation.z = st === 'stun' ? Math.sin(t * 9) * 0.3 : Math.sin(t * 1.7) * 0.06;
+    } else if (ai === 'acorn') {
       const run = st === 'strike' ? 26 : 13;
       parts.legs.forEach((lg, i) => { lg.rotation.x = moving ? Math.sin(t * run + (i % 2 ? Math.PI : 0) + (i > 1 ? 1.2 : 0)) * 0.7 : 0; });
+      if (parts.spin) parts.legs.forEach(lg => { lg.rotation.x = moving ? t * run * 1.6 : lg.rotation.x * 0.9; });
       py = moving ? Math.abs(Math.sin(t * run)) * 0.05 : Math.sin(t * 2.4) * 0.012;
       parts.head.rotation.x = 0;
       if (wind) {
         rx = -0.22 * ease(p); pz = -0.14 * ease(p);
-        parts.legs[0].rotation.x = Math.sin(t * 22) * 0.8 - 0.4;
+        if (!parts.spin) parts.legs[0].rotation.x = Math.sin(t * 22) * 0.8 - 0.4;
         parts.head.rotation.x = 0.35 * p;
       } else if (st === 'strike') { rx = 0.16; parts.head.rotation.x = 0.3; }
       else if (st === 'recover') { rx = 0.08; parts.head.rotation.x = 0.45 + Math.sin(t * 9) * 0.06; sy = 0.94 + Math.sin(t * 9) * 0.03; }
@@ -968,6 +1018,7 @@ export function createEnemyRig(THREE, e) {
       else if (st === 'strike') { flap = 0.3; fold = 1.0; pitch = 0.75; }
       else if (st === 'recover' || st === 'stun') { flap = -0.5 + Math.sin(t * 5) * 0.06; fold = 0.25; pitch = 0.15; parts.head.rotation.z = Math.sin(t * 10) * 0.3; }
       if (st !== 'recover' && st !== 'stun') parts.head.rotation.z = 0;
+      if (fly.position.y < 0.5 && e.type === 'pigeon') fly.position.y = 0.42 + Math.abs(Math.sin(t * 9)) * 0.04;
       for (const w of parts.wings) { w.sh.rotation.z = w.sd * flap; w.elbow.rotation.z = w.sd * flap * 0.6; w.sh.rotation.y = w.sd * -fold; }
       fly.rotation.x = pitch;
       const k = 0.55 + 0.45 * (1 - alt);
@@ -986,6 +1037,7 @@ export function createEnemyRig(THREE, e) {
       else if (st === 'recover') { rx = -0.06; }
       else if (st === 'stun') rz = Math.sin(t * 7) * 0.12;
       py = moving && !flipped ? Math.abs(Math.sin(t * run * 0.5)) * 0.025 : 0;
+      if (parts.badge) parts.badge.visible = Math.sin(t * (wind ? 18 : 4)) > -0.2;
     }
 
     if (flash) { sx *= 1.14; sz *= 1.14; sy *= 0.86; }
@@ -1004,7 +1056,7 @@ export function createEnemyRig(THREE, e) {
     if (eliteRing) eliteRing.rotation.z = t * 0.6;
   }
 
-  return { root, update, height: (ai === 'crow' ? 1.7 : ai === 'acorn' ? 1.1 : 0.95) * sc };
+  return { root, update, height: (newHeight || (ai === 'crow' ? 1.7 : ai === 'acorn' ? 1.1 : 0.95)) * sc };
 }
 
 // ---------------------------------------------------------------- bosses

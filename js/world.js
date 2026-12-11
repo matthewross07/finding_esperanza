@@ -219,6 +219,17 @@ export function createWorld1(runRNG) {
     { x: 7200, y: 2280, t: 'Castle Courtyard' }
   ];
 
+  // One thing in each part of the wood that nobody explains.
+  const LANDMARKS = [
+    { kind: 'head', ...pickOffPath(700, 1300, -1, 560, 820), r: 95 },
+    { kind: 'arch', ...pickOffPath(1750, 2150, 1, 520, 760), r: 80 },
+    { kind: 'stump', ...pickOffPath(3900, 4250, -1, 520, 800), r: 105 },
+    { kind: 'stones', ...pickOffPath(5300, 5900, 1, 560, 820), r: 150 },
+    { kind: 'dogstatue', ...pickOffPath(-1900, -1500, 1, 330, 430), r: 60 }
+  ];
+  // The clearing beyond the old door, where something heavy waits.
+  const SECRET = { x0: DOOR.x + 170, x1: DOOR.x + 900, y0: DOOR.y - 340, y1: DOOR.y + 340, cx: DOOR.x + 520, cy: DOOR.y };
+
   // ---------- Seeded Terrain Heightfield ----------
   // Returns { height, pathDist, creekDist, ri } in Three.js height units (meters)
   function sampleHeight(wx, wy) {
@@ -261,6 +272,14 @@ export function createWorld1(runRNG) {
     if (dCab < 340) h = lerp(0.45, h, clamp((dCab - 170) / 170, 0, 1));
     const dDoor = dist(wx, wy, DOOR.x, DOOR.y);
     if (dDoor < 320) h = lerp(0.3, h, clamp((dDoor - 150) / 170, 0, 1));
+    if (wx > SECRET.x0 - 120 && wx < SECRET.x1 + 120 && wy > SECRET.y0 - 120 && wy < SECRET.y1 + 120) {
+      const e = Math.min(wx - (SECRET.x0 - 120), SECRET.x1 + 120 - wx, wy - (SECRET.y0 - 120), SECRET.y1 + 120 - wy);
+      h = lerp(h, 0.3, clamp(e / 120, 0, 1) * 0.9);
+    }
+    for (const l of LANDMARKS) {
+      const d = dist(wx, wy, l.x, l.y);
+      if (d < l.r + 160) h = lerp(0.35 + n1 * 0.2, h, clamp((d - l.r) / 160, 0, 1));
+    }
 
     // Carve Misty Creek riverbed cleanly below WATER_LEVEL
     const creekNorm = cDist / 105;
@@ -300,6 +319,8 @@ export function createWorld1(runRNG) {
     if (x > CABIN.x0 - 140 && x < CABIN.x1 + 260 && y > CABIN.y0 - 120 && y < CABIN.y1 + 300) return true;
     if (Math.abs(x - HEDGE_X) < 95) return true;
     if (dist(x, y, DOOR.x, DOOR.y) < 330) return true;
+    if (x > SECRET.x0 - 60 && x < SECRET.x1 + 60 && y > SECRET.y0 - 60 && y < SECRET.y1 + 60) return true;
+    for (const l of LANDMARKS) if (dist(x, y, l.x, l.y) < l.r + 70) return true;
     for (const c of CAMPS) if (dist(x, y, c.x, c.y) < 145) return true;
     for (const c of CHESTS) if (dist(x, y, c.x, c.y) < 115) return true;
     for (const g of GLADES) if (dist(x, y, g.x, g.y) < 220) return true;
@@ -384,6 +405,7 @@ export function createWorld1(runRNG) {
     if (Math.abs(x - creekX(y)) < 85 || (x > WALL_X0 - 15 && x < WALL_X1 + 15)) continue;
     if (x > CASTLE.x0 - 40 && x < CASTLE.x1 + 40 && y > CASTLE.y0 - 40 && y < CASTLE.y1 + 40) continue;
     if ((k === 'bush' || k === 'rock') && Math.abs(y - pathY(x)) < 90) continue;
+    if (LANDMARKS.some(l => dist(x, y, l.x, l.y) < l.r)) continue;
     if (Math.abs(y - pathY(x)) < 56 && x < 7100) continue;
     const o = { x, y, k, ri, c: Rfol.next(), s: Rfol.range(0.75, 1.3), rot: Rfol.range(0, TAU) };
     const kk = key(x, y, 400);
@@ -416,6 +438,13 @@ export function createWorld1(runRNG) {
   }
   for (let x = 7140, i = 0; x < 7880; x += 68, i++) {
     paws.push({ x, y: 2100 + (i % 2 ? 11 : -11), a: 0, court: true });
+  }
+
+  for (const l of LANDMARKS) if (l.kind !== 'stones' && l.kind !== 'arch') addObs({ x: l.x, y: l.y, r: l.r * 0.8 });
+  // The standing stones and the arch are walk-through: only their pillars block.
+  for (const l of LANDMARKS) {
+    if (l.kind === 'stones') for (let i = 0; i < 7; i++) { const a = (i / 7) * TAU; addObs({ x: l.x + Math.cos(a) * 120, y: l.y + Math.sin(a) * 120, r: 22 }); }
+    if (l.kind === 'arch') for (const s of [-1, 1]) addObs({ x: l.x + s * 70, y: l.y, r: 24 });
   }
 
   // ---------- Collision ----------
@@ -505,13 +534,18 @@ export function createWorld1(runRNG) {
   return {
     WX0, WX1, WY0, WY1, WATER_LEVEL, REG, regIdx,
     pathY, creekX, sampleHeight,
-    BRIDGE, KING, HEDGE_X, LOG_Y, CABIN, CASTLE, WALL_X0, WALL_X1, GATE_Y, ARENA, PORTAL, FOUNT, DOOR,
-    CABIN_PATH, COURT_PATH, FRIEND_SPOTS, CAMPS, GLADES, CHESTS, GLIMPSES, MEMS, LANTERNS, SIGNS,
-    trees, smalls, hedge, ffl, paws, collide
+    BRIDGE, KING, HEDGE_X, LOG_Y, CABIN, CASTLE, WALL_X0, WALL_X1, GATE_Y, ARENA, PORTAL, FOUNT, DOOR, SECRET,
+    CABIN_PATH, COURT_PATH, FRIEND_SPOTS, CAMPS, GLADES, CHESTS, GLIMPSES, MEMS, LANTERNS, SIGNS, LANDMARKS,
+    trees, smalls, hedge, ffl, paws, collide,
+    CH: 1, TITLE: 'Chapter 1 · The Whispering Wood', THEME: 'where small worries hide', WHERE: 'the wood', MOOD: null,
+    STYLE: { path: '#ecd2a2', edge: '#d9bd8c', cliff: '#b4a6cc', cliffDk: '#8f82b4', cobbleX: 7100, petals: 'leaf' },
+    PROG: { x0: -300, x1: 8200 }, FIRES: [], ICE: [], iceAt: () => false, LANES: [], GUST: null, BLDGS: [], GOLD_SPOTS: []
   };
 }
 
-/* ================= Seeded Enemy Spawns for Chapter 1 ================= */
+/* ================= Seeded creature packs for Chapter 1 ================= */
+// Fewer creatures, placed as small groups with something to teach: the first meadow pack is a
+// single boar (learn to roll), then toads (learn the ring), crows over the creek, beetles in the ferns.
 const REG_WORRY = {
   meadow: ['dread'],
   creek: ['weight'],
@@ -520,95 +554,69 @@ const REG_WORRY = {
   path: ['buzz', 'weight'],
   thicket: ['dread']
 };
-const ETYPES = {
-  meadow: [['acorn', 3], ['slime', 4]],
-  creek: [['slime', 3], ['crow', 2], ['beetle', 2]],
-  fern: [['acorn', 2], ['beetle', 2], ['crow', 2]],
-  autumn: [['acorn', 2], ['crow', 2], ['slime', 2], ['beetle', 2]],
-  thicket: [['slime', 2], ['crow', 3], ['beetle', 3]],
-  path: [['acorn', 2], ['beetle', 2]]
-};
 const TIER = { meadow: 0, creek: 1, fern: 2, autumn: 3, path: 3, thicket: 4 };
+const PACKS = [
+  ['meadow', 450, 1500, [['acorn'], ['slime', 'slime'], ['acorn', 'slime']]],
+  ['creek', 1650, 3150, [['crow', 'slime'], ['crow', 'crow'], ['beetle', 'slime', 'crow']]],
+  ['fern', 3300, 4650, [['beetle', 'acorn'], ['beetle', 'crow', 'acorn']]],
+  ['autumn', 4750, 6150, [['acorn', 'crow', 'slime'], ['beetle', 'beetle'], ['crow', 'acorn', 'slime']]],
+  ['path', 6200, 6380, [['acorn', 'beetle']]],
+  ['thicket', -2250, -600, [['slime', 'crow', 'beetle'], ['crow', 'beetle']]]
+];
+const ELITE_DEF = [
+  ['meadow', 1300, 1, 'acorn', 'Old Tusk'],
+  ['creek', 2950, -1, 'crow', 'Captain Caw'],
+  ['fern', 3850, 1, 'beetle', 'Ironhorn'],
+  ['autumn', 5300, -1, 'slime', 'Mosslump'],
+  ['autumn', 5800, 1, 'crow', 'The Murder'],
+  ['thicket', -1250, -1, 'acorn', 'Shadowtusk']
+];
 
 /**
- * Generate seeded creature & elite patrols for Chapter 1.
+ * Generate seeded creature packs and elites for Chapter 1.
  */
 export function buildSpawn1(W, runRNG) {
   const R = runRNG.stream('spawns');
   const out = [];
-  const plan = [
-    ['meadow', 400, 1500, 10],
-    ['creek', 1600, 1980, 4],
-    ['creek', 2800, 3180, 8],
-    ['fern', 3250, 4300, 8],
-    ['fern', 4420, 4680, 4],
-    ['autumn', 4720, 6150, 14],
-    ['path', 6200, 6380, 3],
-    ['thicket', -2300, -500, 8]
-  ];
-
-  for (const [id, a, b, n] of plan) {
-    const ts = ETYPES[id];
+  const ok = (x, y) =>
+    W.CAMPS.every(c => dist(x, y, c.x, c.y) > 360) &&
+    dist(x, y, W.KING.x, W.KING.y) > 560 &&
+    Math.abs(x - W.HEDGE_X) > 160 &&
+    Math.abs(x - W.creekX(y)) > 170 &&
+    !(x > W.SECRET.x0 - 100 && x < W.SECRET.x1 + 100 && y > W.SECRET.y0 - 100 && y < W.SECRET.y1 + 100) &&
+    W.LANDMARKS.every(l => dist(x, y, l.x, l.y) > l.r + 90);
+  for (const [id, a, b, packs] of PACKS) {
     const ws = REG_WORRY[id];
-    for (let i = 0; i < n; i++) {
-      let x = a;
-      let y = 2100;
-      let ok = false;
-      let tries = 0;
-      while (!ok && tries++ < 50) {
-        x = R.range(a, b);
-        y = R.range(480, 3720);
-        ok =
-          W.CAMPS.every(c => dist(x, y, c.x, c.y) > 310) &&
-          dist(x, y, W.KING.x, W.KING.y) > 500 &&
-          Math.abs(x - W.HEDGE_X) > 130 &&
-          Math.abs(x - W.creekX(y)) > 140;
+    const span = (b - a) / packs.length;
+    packs.forEach((members, pi) => {
+      let x = a + span * (pi + 0.5), y = W.pathY(x);
+      for (let tries = 0; tries < 50; tries++) {
+        x = a + span * (pi + R.range(0.2, 0.8));
+        // The very first creature waits right on the trail, where nobody can miss the lesson.
+        const off = id === 'meadow' && pi === 0 ? R.range(120, 220) : R.range(220, 640);
+        y = clamp(W.pathY(x) + (R.chance(0.5) ? 1 : -1) * off, 520, 3680);
+        if (ok(x, y)) break;
       }
-      out.push({
-        x,
-        y,
-        type: R.weighted(ts),
-        tier: TIER[id],
-        dark: id === 'thicket',
-        worry: R.pick(ws)
+      members.forEach((type, k) => {
+        const ang = (k / members.length) * TAU + R.range(-0.4, 0.4);
+        const rr = members.length > 1 ? 100 : 0;
+        out.push({ x: x + Math.cos(ang) * rr, y: y + Math.sin(ang) * rr, type, tier: TIER[id], dark: id === 'thicket', worry: R.pick(ws), pack: id + pi });
       });
-    }
+    });
   }
-
-  const ELITE_DEF = [
-    ['meadow', 950, 700, 'acorn', 'Old Tusk'],
-    ['meadow', 1350, -850, 'slime', 'Grumbletoad'],
-    ['creek', 2950, -1000, 'crow', 'Captain Caw'],
-    ['creek', 3100, 950, 'beetle', 'Ironhorn'],
-    ['fern', 3850, 950, 'acorn', 'Bristleback'],
-    ['fern', 4560, -900, 'slime', 'Mosslump'],
-    ['autumn', 5050, -750, 'beetle', 'Rustshell'],
-    ['autumn', 5750, 850, 'crow', 'The Murder'],
-    ['thicket', -1200, -800, 'acorn', 'Shadowtusk'],
-    ['thicket', -2000, 650, 'beetle', 'Gloomhorn']
-  ];
-
-  for (const [id, xBase, oBase, type, name] of ELITE_DEF) {
-    const x = xBase + R.range(-90, 90);
-    const side = oBase >= 0 ? 1 : -1;
-    let y = clamp(W.pathY(x) + side * R.range(620, 980), 540, 3660);
-    if (W.CAMPS.some(c => dist(x, y, c.x, c.y) < 300)) {
-      y = clamp(W.pathY(x) - side * 720, 540, 3660);
+  for (const [id, xBase, side, type, name] of ELITE_DEF) {
+    let x = xBase, y = W.pathY(x);
+    for (let tries = 0; tries < 30; tries++) {
+      x = xBase + R.range(-120, 120);
+      y = clamp(W.pathY(x) + side * R.range(620, 940), 560, 3640);
+      if (ok(x, y)) break;
     }
-    const ts = ETYPES[id];
     const ws = REG_WORRY[id];
     out.push({ x, y, type, tier: TIER[id], dark: id === 'thicket', worry: R.pick(ws), elite: name });
-    const count = 2 + (R.chance(0.45) ? 1 : 0);
-    for (let i = 0; i < count; i++) {
-      const a = (i / count) * TAU + R.range(-0.3, 0.3);
-      out.push({
-        x: x + Math.cos(a) * 165,
-        y: y + Math.sin(a) * 165,
-        type: R.weighted(ts),
-        tier: TIER[id],
-        dark: id === 'thicket',
-        worry: R.pick(ws)
-      });
+    const pool = PACKS.find(p => p[0] === id)[3].flat();
+    for (let i = 0; i < 2; i++) {
+      const a = (i / 2) * TAU + R.range(-0.4, 0.4) + 0.6;
+      out.push({ x: x + Math.cos(a) * 165, y: y + Math.sin(a) * 165, type: R.pick(pool), tier: TIER[id], dark: id === 'thicket', worry: R.pick(ws) });
     }
   }
   return out;

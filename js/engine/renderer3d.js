@@ -1,6 +1,7 @@
 // Diorama renderer: isometric long-lens camera, faceted pastel terrain, soft violet shadows,
 // flat turquoise water with shoreline foam, and a small post chain (bloom, tilt-shift, haze, vignette).
 import { noise2D, fbm2D } from './prng.js';
+import { SEE } from './seethrough.js';
 
 export const SCALE = 1 / 36;
 export const to3X = wx => wx * SCALE;
@@ -41,7 +42,17 @@ const BIOME_TINTS = {
   fern:    { fog: 0xa9d6b8, sunInt: 0.9, hemiInt: 0.98, fogDens: 0.0074 },
   autumn:  { fog: 0xf2c49a, sunInt: 1.02, hemiInt: 0.98 },
   path:    { fog: 0xdcd8c0, sunInt: 1.0, hemiInt: 1.0 },
-  court:   { fog: 0xd8e6ee, sunInt: 1.02, hemiInt: 1.02 }
+  court:   { fog: 0xd8e6ee, sunInt: 1.02, hemiInt: 1.02 },
+  // The Snowy Mountains: cold, bright, a little bluer the higher you climb.
+  foot:    { fog: 0xc4d4ea, sunCol: 0xfff0dc, sunInt: 0.8, hemiSky: 0xdfeaf8, hemiGnd: 0x6a7cb0, hemiInt: 0.88, fogDens: 0.0072, vig: 0x2a3a5e, bloom: 0.7 },
+  pass:    { fog: 0xaebdd6, sunCol: 0xe6eeff, sunInt: 0.7, hemiSky: 0xd4def0, hemiGnd: 0x5e6ea4, hemiInt: 0.9, fogDens: 0.0102, vig: 0x24345a, bloom: 0.7 },
+  ridge:   { fog: 0xbecee6, sunCol: 0xffecd4, sunInt: 0.82, hemiSky: 0xe2ecf8, hemiGnd: 0x6a7ab0, hemiInt: 0.88, fogDens: 0.0074, vig: 0x2a3a5e, bloom: 0.7 },
+  summit:  { fog: 0xa4b2cc, sunCol: 0xdce6ff, sunInt: 0.74, hemiSky: 0xd0dbee, hemiGnd: 0x56669c, hemiInt: 0.9, fogDens: 0.009, vig: 0x1e2a48, bloom: 0.7 },
+  // The City at dusk: warm windows, cool streets.
+  neon:    { fog: 0x6a5a86, sunCol: 0xffb48a, sunInt: 0.72, hemiSky: 0xc8b4ee, hemiGnd: 0x3e3460, hemiInt: 1.08, fogDens: 0.0076, vig: 0x1a1236, bloom: 1.25 },
+  cross:   { fog: 0x5e6088, sunCol: 0xffbc94, sunInt: 0.7, hemiSky: 0xbcc0ee, hemiGnd: 0x3a3a62, hemiInt: 1.08, fogDens: 0.0078, vig: 0x18183a, bloom: 1.2 },
+  glass:   { fog: 0x52587e, sunCol: 0xffa880, sunInt: 0.66, hemiSky: 0xb0b8e6, hemiGnd: 0x34385c, hemiInt: 1.1, fogDens: 0.0082, vig: 0x141634, bloom: 1.3 },
+  plaza:   { fog: 0x9a6a7a, sunCol: 0xffb070, sunInt: 0.86, hemiSky: 0xf0c4c4, hemiGnd: 0x4a3a62, hemiInt: 1.04, fogDens: 0.0066, vig: 0x2a1838, bloom: 1.2 }
 };
 
 const FS_VERT = `
@@ -316,8 +327,13 @@ export function createRenderer3D(canvas) {
   function buildWorldVisuals(W, runRNG) {
     disposeWorld();
     state.activeWorld = W;
+    state.waterUniforms = null;
+    state.fireflies = null;
     const Ratm = runRNG.stream('atmosphere');
-    state.mood = Ratm.weighted([['golden', 34], ['amber_morning', 30], ['storybook_dusk', 36]]);
+    const picked = Ratm.weighted([['golden', 34], ['amber_morning', 30], ['storybook_dusk', 36]]);
+    state.mood = W.MOOD || picked;
+    const ST = W.STYLE || {};
+    state.petalMode = ST.petals || 'leaf';
 
     const shadows = state.quality === 'pbr';
     renderer.shadowMap.enabled = shadows;
@@ -330,18 +346,23 @@ export function createRenderer3D(canvas) {
     const wyVis0 = -500, wyVis1 = 4700;
     const zSpan = (wyVis1 - wyVis0) * SCALE;
     const cz3 = ((wyVis0 + wyVis1) * 0.5 - 2100) * SCALE;
-    const chunkStarts = [-3300, -1200, 300, 1800, 3300, 4800, 6300, 7500];
-    const chunkEnds = [-1200, 300, 1800, 3300, 4800, 6300, 7500, 9300];
+    const chunkStarts = [], chunkEnds = [];
+    for (let x = W.WX0 - 600; x < W.WX1 + 600; x += 1500) { chunkStarts.push(x); chunkEnds.push(Math.min(x + 1500, W.WX1 + 600)); }
     const CELL = 0.72;
     const segZ = Math.round(zSpan / CELL);
 
     const cBedDeep = new THREE.Color(0x3f9aa6);
     const cSand = new THREE.Color(0xeadbb0);
-    const cPath = new THREE.Color(0xecd2a2);
-    const cPathEdge = new THREE.Color(0xd9bd8c);
+    const cPath = new THREE.Color(ST.path || 0xecd2a2);
+    const cPathEdge = new THREE.Color(ST.edge || 0xd9bd8c);
     const cCobble = new THREE.Color(0xd8d2e6);
-    const cCliff = new THREE.Color(0xb4a6cc);
-    const cCliffDk = new THREE.Color(0x8f82b4);
+    const cCliff = new THREE.Color(ST.cliff || 0xb4a6cc);
+    const cCliffDk = new THREE.Color(ST.cliffDk || 0x8f82b4);
+    const cIce = new THREE.Color(0xbfe4f6), cIceHi = new THREE.Color(0xe8f8ff);
+    const cLine = new THREE.Color(0xe8c860), cZebra = new THREE.Color(0xf2f0ea), cKerb = new THREE.Color(0xa8a49c);
+    const cPlazaA = new THREE.Color(0xb4aab0), cPlazaB = new THREE.Color(0xa2989e);
+    const cobbleX = ST.cobbleX ?? 1e9, road = !!ST.road, hr = W.halfRoad || 112;
+    const cliffH = road ? 99 : W.CH === 2 ? 6.4 : 3.2;
     const cA = new THREE.Color(), cB = new THREE.Color(), cF = new THREE.Color();
     const regCols = W.REG.map(r => [new THREE.Color(r.g[0]), new THREE.Color(r.g[1])]);
     const seed = runRNG.seed | 0;
@@ -401,17 +422,31 @@ export function createRenderer3D(canvas) {
         else if (r < W.REG.length - 1 && eR - wob < 0) cA.copy(regCols[r + 1][0]).lerp(regCols[r + 1][1], band);
         cF.copy(cA);
 
-        const pw = 50 + noise2D(wx * 0.011, wy * 0.011, seed + 3) * 12;
-        if (cDist > 110) {
-          if (pDist < pw) {
-            cF.copy(wx >= 7100 ? cCobble : cPath);
-            if (noise2D(wx * 0.05, wy * 0.05, seed + 21) > 0.35) cF.lerp(cPathEdge, 0.4);
-          } else if (pDist < pw + 22) cF.copy(wx >= 7100 ? cCobble : cPathEdge).lerp(cA, 0.45);
+        const A = W.ARENA;
+        if (road) {
+          // Asphalt, a dashed centre line, zebra crossings, kerbs, then pavement.
+          const inPlaza = wx > A.x0 - 260 && wy > A.y0 - 140 && wy < A.y1 + 140;
+          if (inPlaza) cF.copy(((Math.floor(wx / 60) + Math.floor(wy / 60)) & 1) ? cPlazaA : cPlazaB);
+          else if (pDist < hr) {
+            cF.copy(cPath);
+            if (pDist < 11 && (wx / 150 - Math.floor(wx / 150)) < 0.5) cF.copy(cLine);
+            for (const l of W.LANES) if (Math.abs(wx - l.x) < 46 && (Math.floor(wy / 30) & 1)) cF.copy(cZebra);
+          } else if (pDist < hr + 20) cF.copy(cKerb);
+          else if (pDist < hr + 150) cF.copy(cPathEdge).lerp(cA, 0.2);
+        } else {
+          const pw = 50 + noise2D(wx * 0.011, wy * 0.011, seed + 3) * 12;
+          if (cDist > 110) {
+            if (pDist < pw) {
+              cF.copy(wx >= cobbleX ? cCobble : cPath);
+              if (noise2D(wx * 0.05, wy * 0.05, seed + 21) > 0.35) cF.lerp(cPathEdge, 0.4);
+            } else if (pDist < pw + 22) cF.copy(wx >= cobbleX ? cCobble : cPathEdge).lerp(cA, 0.45);
+          }
         }
+        if (W.ICE && W.ICE.length && W.iceAt(wx, wy)) cF.copy(noise2D(wx * 0.03, wy * 0.03, seed + 5) > 0.6 ? cIceHi : cIce);
         if (h < W.WATER_LEVEL + 0.02) cF.copy(cBedDeep).lerp(cSand, Math.max(0, Math.min(1, (h - W.WATER_LEVEL + 0.5) / 0.52)) * 0.55);
         else if (h < W.WATER_LEVEL + 0.34 && cDist < 230) cF.copy(cSand);
-        if (up < 0.84 && h > W.WATER_LEVEL + 0.4) cF.copy(up < 0.72 ? cCliffDk : cCliff);
-        else if (h > 3.2) cF.lerp(cCliff, Math.min(1, (h - 3.2) / 2.2) * 0.7);
+        if (!road && up < 0.84 && h > W.WATER_LEVEL + 0.4) cF.copy(up < 0.72 ? cCliffDk : cCliff);
+        else if (h > cliffH) cF.lerp(cCliff, Math.min(1, (h - cliffH) / 2.2) * 0.7);
 
         const jit = 0.97 + (noise2D(wx * 0.09, wy * 0.09, 777) * 0.5 + 0.5) * 0.06;
         cF.r = Math.min(1, cF.r * jit); cF.g = Math.min(1, cF.g * jit); cF.b = Math.min(1, cF.b * jit);
@@ -444,6 +479,7 @@ export function createRenderer3D(canvas) {
     }
 
     // ---- 2. Creek: flat turquoise, foam where the bank really is ----
+    if (W.creekX) {
     const wSegY = 220, wSegX = 22;
     const wWidth = 420 * SCALE;
     const wLen = (wyVis1 - wyVis0) * SCALE;
@@ -507,6 +543,7 @@ export function createRenderer3D(canvas) {
     waterMesh.userData.castShadow = false;
     waterMesh.userData.receiveShadow = false;
     worldGroup.add(waterMesh);
+    }
 
     // ---- 3. Fireflies ----
     const ffCount = W.ffl.length;
@@ -540,7 +577,7 @@ export function createRenderer3D(canvas) {
 
     // ---- 4. Drifting leaves ----
     {
-      const n = 36;
+      const n = state.petalMode === 'snow' ? 170 : state.petalMode === 'paper' ? 18 : 36;
       const pPos = new Float32Array(n * 3), pCol = new Float32Array(n * 3), vel = [];
       for (let i = 0; i < n; i++) {
         pPos[i * 3] = Ratm.range(-20, 20);
@@ -551,7 +588,7 @@ export function createRenderer3D(canvas) {
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(pPos, 3));
       g.setAttribute('color', new THREE.BufferAttribute(pCol, 3));
-      const pts = new THREE.Points(g, new THREE.PointsMaterial({ size: 0.34, vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false }));
+      const pts = new THREE.Points(g, new THREE.PointsMaterial({ size: state.petalMode === 'snow' ? 0.22 : 0.34, vertexColors: true, transparent: true, opacity: 0.9, depthWrite: false }));
       pts.frustumCulled = false;
       pts.userData = { vel };
       worldGroup.add(pts);
@@ -684,18 +721,52 @@ export function createRenderer3D(canvas) {
       const pos = state.petals.geometry.attributes.position;
       const col = state.petals.geometry.attributes.color;
       const vel = state.petals.userData.vel;
-      state.petals.position.set(state.camTarget.x, 0, state.camTarget.z);
+      state.petals.position.set(state.camTarget.x, state.camTarget.y - 0.5, state.camTarget.z);
       for (let i = 0; i < vel.length; i++) {
         const v = vel[i];
-        let x = pos.getX(i) + (v.vx + Math.sin(elapsed * 1.3 + v.ph) * 0.4) * dt;
-        let y = pos.getY(i) + v.vy * dt;
-        let z = pos.getZ(i) + (v.vz + Math.cos(elapsed * 1.1 + v.ph) * 0.3) * dt;
-        if (y < 0.1 || x < -22) { x = 20; y = 8 + (i % 5) * 0.5; z = ((i * 19) % 32) - 16; }
+        const snow = state.petalMode === 'snow';
+        let x = pos.getX(i) + (snow ? v.vx * 0.35 + Math.sin(elapsed * 0.9 + v.ph) * 0.25 : v.vx + Math.sin(elapsed * 1.3 + v.ph) * 0.4) * dt;
+        let y = pos.getY(i) + v.vy * (snow ? 0.55 : 1) * dt;
+        // Gusts blow downhill (+z), the same way they push the family.
+        let z = pos.getZ(i) + (v.vz + Math.cos(elapsed * 1.1 + v.ph) * 0.3 + (snow ? (state.gust || 0) * 9 : 0)) * dt;
+        if (z > 18) z -= 34;
+        if (y < 0.1 || x < -22) { x = snow ? ((i * 23) % 40) - 18 : 20; y = 8 + (i % 5) * 0.5; z = ((i * 19) % 32) - 16; }
         pos.setXYZ(i, x, y, z);
         col.setXYZ(i, tmpLeaf.r, tmpLeaf.g, tmpLeaf.b);
       }
       pos.needsUpdate = true;
       col.needsUpdate = true;
+    }
+
+    // Wind streaks: you can see a mountain gust coming before it shoves you.
+    {
+      const want = state.petalMode === 'snow' && worldGroup.visible ? Math.max(0, Math.min(0.7, ((state.gust || 0) - 0.2) * 0.9)) : 0;
+      if (want > 0 && !state.windLines) {
+        const n = 40, geo = new THREE.BoxGeometry(0.07, 0.035, 1);
+        const wl = new THREE.InstancedMesh(geo, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false, fog: false }), n);
+        wl.frustumCulled = false;
+        wl.userData.p = Array.from({ length: n }, (_, i) => ({ x: ((i * 37) % 44) - 22, y: 0.3 + (i % 7) * 0.4, z: ((i * 53) % 40) - 20, sp: 16 + (i % 5) * 5, len: 1.4 + (i % 3) * 1.1 }));
+        wl.userData.m = new THREE.Matrix4();
+        state.windLines = wl;
+        scene.add(wl);
+      }
+      if (state.windLines) {
+        const wl = state.windLines, o = wl.material;
+        o.opacity += (want - o.opacity) * Math.min(1, dt * 6);
+        wl.visible = o.opacity > 0.01;
+        if (wl.visible) {
+          wl.position.set(state.camTarget.x, state.camTarget.y, state.camTarget.z);
+          const sp = 0.4 + (state.gust || 0), m = wl.userData.m;
+          wl.userData.p.forEach((p, i) => {
+            p.z += p.sp * sp * dt;
+            if (p.z > 20) p.z -= 40;
+            m.makeScale(1, 1, p.len * (0.5 + sp));
+            m.setPosition(p.x, p.y, p.z);
+            wl.setMatrixAt(i, m);
+          });
+          wl.instanceMatrix.needsUpdate = true;
+        }
+      }
     }
 
     if (state.motes) {
@@ -744,9 +815,12 @@ export function createRenderer3D(canvas) {
     if (cine) {
       tx = cine.x; tz = cine.z; ty = cine.y; dist = cine.dist;
     } else if (bossActive) {
-      tx += (to3X(bossWx) - tx) * 0.36;
-      tz += (to3Z(bossWy) - tz) * 0.36;
-      dist = 46;
+      // Keep both the hero and the boss in frame: lean toward the boss, and pull back as they drift apart.
+      const bx = to3X(bossWx), bz = to3Z(bossWy), sep = Math.hypot(bx - tx, bz - tz);
+      tx += (bx - tx) * 0.42;
+      tz += (bz - tz) * 0.42;
+      ty += Math.min(1.2, sep * 0.06);
+      dist = Math.max(46, Math.min(66, 38 + sep * 1.6));
     }
     const k = snap ? 1 : 1 - Math.exp(-dt * 5.2);
     state.camTarget.x += (tx - state.camTarget.x) * k;
@@ -756,12 +830,13 @@ export function createRenderer3D(canvas) {
     state.camDist += (dist - state.camDist) * (snap ? 1 : 1 - Math.exp(-dt * 3.2));
 
     state.shake = Math.max(0, state.shake - dt * 30);
-    const sx = (Math.random() - 0.5) * state.shake * 0.05;
-    const sy = (Math.random() - 0.5) * state.shake * 0.05;
+    const shk = state.shake * (state.shakeScale ?? 1);
+    const sx = (Math.random() - 0.5) * shk * 0.05;
+    const sy = (Math.random() - 0.5) * shk * 0.05;
 
     state.cineYaw += ((cine ? cine.yaw || 0 : 0) - state.cineYaw) * (snap ? 1 : 1 - Math.exp(-dt * 3));
     const yaw = BASE_YAW + state.camYawOffset + state.cineYaw;
-    const d = state.camDist * (1 - state.punch * 0.035);
+    const d = state.camDist * (1 - state.punch * 0.035 * (state.shakeScale ?? 1));
     const horiz = Math.cos(state.camPitch) * d;
     const vert = Math.sin(state.camPitch) * d;
     state.camPos.set(
@@ -771,6 +846,11 @@ export function createRenderer3D(canvas) {
     );
     camera.position.copy(state.camPos);
     camera.lookAt(state.camTarget);
+    // Trees and buildings between the camera and the hero thin out so the hero is always visible.
+    if (!SEE.uSee.value) { SEE.uSee.value = new THREE.Vector3(); SEE.uCam.value = new THREE.Vector3(); }
+    SEE.uSee.value.set(to3X(targetWx), targetY + 0.9, to3Z(targetWy));
+    SEE.uCam.value.copy(camera.position);
+    SEE.uSeeOn.value = cine ? 0 : 1;
   }
 
   function screenToWorldDir(ix, iy) {

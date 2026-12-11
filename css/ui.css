@@ -484,3 +484,14 @@ button:focus-visible, input:focus-visible, select:focus-visible {
   #tbtns { transform: scale(0.84); transform-origin: bottom right; }
   #joyZone { top: 56px; }
 }
+
+/* Comfort: larger text everywhere the story is told. */
+body.bigtext #dTxt { font-size: 23px; }
+body.bigtext #dWho { font-size: 20px; }
+body.bigtext #jList li { font-size: 19px; }
+body.bigtext .card p { font-size: 1.12em; }
+#jList li.log { background: #fbf4e2; padding: 7px 12px; margin-bottom: 4px; }
+#jList li.log strong { display: inline; margin-right: 6px; }
+#jList li.ctl { display: flex; gap: 10px; justify-content: space-between; }
+#jList li.ctl strong { display: inline; color: #2f6b45; }
+button:disabled { opacity: 0.45; cursor: default; }
